@@ -8,18 +8,27 @@ use App\Models\Notification;
 use App\Models\User;
 use App\Notifications\Push\ParticipantPush;
 use App\Participants\AppAnnouncementAudience;
+use App\Participants\TourAnnouncementAudience;
+use App\TourAnnouncement\TourShow;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\URL;
 
 class NotificationService
 {
+    public const TOUR_SUBJECT = 'A turnê Todo Santo Dia passa perto de você';
+
     public function __construct(
         private readonly WhatsAppService $whatsAppService,
         // Push do app ao lado do e-mail (spec 2026-11-08-app-mobile-design, AM21 e AM22)
         private readonly ParticipantPush $push,
     ) {}
 
-    public function sendEmail(string $to, string $subject, string $message, ?User $user = null, ?string $channel = null, array $metadata = [], ?string $view = null, array $viewData = []): bool
+    /**
+     * @param  ?string  $textView  a versão em texto puro, ao lado da view HTML
+     * @param  array<string, string>  $headers  cabeçalhos que entram no lugar dos de sempre (o List-Unsubscribe da divulgação, por exemplo)
+     */
+    public function sendEmail(string $to, string $subject, string $message, ?User $user = null, ?string $channel = null, array $metadata = [], ?string $view = null, array $viewData = [], ?string $textView = null, array $headers = []): bool
     {
         try {
             $mailer = config('mail.default');
@@ -34,17 +43,22 @@ class NotificationService
             }
 
             $unsubscribeAddress = config('mail.from.address') ?? 'naoresponda@decasaemcasa.omarcosalmeida.com.br';
-            $applyHeaders = function ($mail) use ($to, $subject, $unsubscribeAddress) {
+            $extraHeaders = $headers;
+            $applyHeaders = function ($mail) use ($to, $subject, $unsubscribeAddress, $extraHeaders) {
                 $mail->to($to)->subject($subject);
                 $headers = $mail->getHeaders();
                 $headers->addTextHeader('List-Unsubscribe', "<mailto:{$unsubscribeAddress}?subject=unsubscribe>");
                 $headers->addTextHeader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
                 $headers->addTextHeader('Auto-Submitted', 'auto-generated');
                 $headers->addTextHeader('Precedence', 'bulk');
+                foreach ($extraHeaders as $name => $value) {
+                    $headers->remove($name);
+                    $headers->addTextHeader($name, $value);
+                }
             };
 
             if ($view) {
-                Mail::mailer($mailer)->send($view, $viewData, $applyHeaders);
+                Mail::mailer($mailer)->send($textView ? ['html' => $view, 'text' => $textView] : $view, $viewData, $applyHeaders);
             } else {
                 Mail::mailer($mailer)->raw($message, $applyHeaders);
             }
@@ -650,6 +664,39 @@ class NotificationService
             $metadata,
             'emails.app-announcement',
             ['name' => $name, 'email' => $email]
+        );
+    }
+
+    /**
+     * A divulgação da turnê nos teatros (spec 2026-12-24-divulgacao-turne-teatros-design,
+     * DT11 e DT12). O List-Unsubscribe leva o link assinado de "Não quero mais
+     * receber", que o List-Unsubscribe-Post usa para o descadastro de um clique.
+     * A chave de idempotência faz o Resend descartar, por 24 horas, um segundo
+     * envio para a mesma pessoa (uma nova tentativa depois de um tempo esgotado
+     * que o Resend aceitou, por exemplo).
+     *
+     * @param  list<TourShow>  $shows
+     */
+    public function notifyTourAnnouncement(string $email, ?string $name, array $shows, array $metadata = []): bool
+    {
+        $unsubscribeUrl = URL::signedRoute('divulgacao.parar', ['email' => $email]);
+        $headers = ['List-Unsubscribe' => "<{$unsubscribeUrl}>"];
+
+        if (empty($metadata['sample'])) {
+            $headers['Resend-Idempotency-Key'] = 'turne-2027-'.hash('sha256', $email);
+        }
+
+        return $this->sendEmail(
+            $email,
+            self::TOUR_SUBJECT,
+            'Divulgação da turnê para '.(filled($name) ? $name : $email).': '.implode(', ', array_map(fn (TourShow $show) => $show->key, $shows)),
+            null,
+            TourAnnouncementAudience::CHANNEL,
+            $metadata,
+            'emails.tour-announcement',
+            ['name' => $name, 'shows' => $shows, 'unsubscribeUrl' => $unsubscribeUrl],
+            'emails.tour-announcement-text',
+            $headers
         );
     }
 

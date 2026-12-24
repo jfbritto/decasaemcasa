@@ -158,6 +158,12 @@
                                 Dentro de casas reais, com pessoas reais,<br>
                                 criando um encontro inédito e poderoso.
                             </p>
+                            {{-- Motivo do envio e descadastro da divulgação (spec 2026-12-24-divulgacao-turne-teatros-design, DT11) --}}
+                            @hasSection('footer_note')
+                            <p style="margin:16px 0 0; color:#9a9384; font-size:12px; line-height:1.6;">
+                                @yield('footer_note')
+                            </p>
+                            @endif
                         </td>
                     </tr>
 

@@ -8,6 +8,7 @@ use App\Models\Event;
 use App\Models\Inscription;
 use App\Models\Notification;
 use App\Participants\AppAnnouncementAudience;
+use App\Participants\TourAnnouncementAudience;
 use App\Services\AdminPeriodFilter;
 use App\Services\NotificationResendService;
 use App\Services\NotificationService;
@@ -100,7 +101,7 @@ class NotificationController extends Controller
         $failedKeys = Notification::where('status', 'failed')
             ->whereIn('recipient', $notifications->pluck('recipient')->unique())
             ->get(['recipient', 'channel'])
-            ->map(fn ($n) => $n->recipient.'|'.$n->channel)
+            ->map(fn ($n) => $n->recipient . '|' . $n->channel)
             ->unique()
             ->toArray();
 
@@ -283,6 +284,8 @@ class NotificationController extends Controller
             // Divulgação do app: rodar o comando de novo já é o reenvio, e só
             // manda para quem não recebeu (spec 2026-11-12-email-divulgacao-app-design, DA11)
             ->where('channel', '!=', AppAnnouncementAudience::CHANNEL)
+            // Divulgação da turnê: o mesmo, pelo inscriptions:announce-tour (DT15)
+            ->where('channel', '!=', TourAnnouncementAudience::CHANNEL)
             ->when(! empty($resentIds), fn ($q) => $q->whereNotIn('id', $resentIds))
             ->where(function ($q) use ($inFlightCutoff) {
                 $q->whereNull('metadata->resend_queued_at')
