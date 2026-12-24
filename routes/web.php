@@ -33,7 +33,9 @@ Route::post('/inscricao/{token}/cancelar', [InscriptionController::class, 'cance
 // assinatura é a credencial e o List-Unsubscribe-Post dos provedores chega sem cookie.
 // O POST também não tem limite por IP: o descadastro de um clique de muita gente chega
 // dos mesmos servidores do Gmail, e nenhum pode se perder.
-Route::middleware('signed')->group(function () {
+// A assinatura é relativa (caminho e query): o app não tem TrustProxies, e um http no
+// meio do caminho não pode dar 403 no link de descadastro.
+Route::middleware('signed:relative')->group(function () {
     Route::get('/divulgacao/parar', [MarketingOptOutController::class, 'show'])
         ->middleware('throttle:60,1')
         ->name('divulgacao.parar');

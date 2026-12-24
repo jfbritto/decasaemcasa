@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Event;
 use App\Models\Inscription;
+use App\Models\MarketingOptOut;
 use App\Models\Notification;
 use App\Models\User;
 use App\Notifications\Push\ParticipantPush;
@@ -12,11 +13,13 @@ use App\Participants\TourAnnouncementAudience;
 use App\TourAnnouncement\TourShow;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\URL;
 
 class NotificationService
 {
     public const TOUR_SUBJECT = 'A turnê Todo Santo Dia passa perto de você';
+
+    /** O 409 invalid_idempotent_request do Resend, pelo nome ou pela mensagem. */
+    private const RESEND_IDEMPOTENT_REPLAY = '/invalid_idempotent_request|idempotency key (?:was |has been )?used with a different (?:request )?payload/i';
 
     public function __construct(
         private readonly WhatsAppService $whatsAppService,
@@ -67,6 +70,15 @@ class NotificationService
 
             return true;
         } catch (\Throwable $e) {
+            // A mesma chave de idempotência com conteúdo diferente em 24 horas: o
+            // Resend já aceitou este envio antes (o registro ficou "failed" por um
+            // tempo esgotado, por exemplo). Conta como entregue, não como falha.
+            if (isset($headers['Resend-Idempotency-Key']) && preg_match(self::RESEND_IDEMPOTENT_REPLAY, $e->getMessage()) === 1) {
+                $this->logNotification('email', $channel ?? 'general', $to, $subject, $message, $user, $metadata + ['idempotent_replay' => true], 'sent');
+
+                return true;
+            }
+
             try {
                 $this->logNotification('email', $channel ?? 'general', $to, $subject, $message, $user, $metadata, 'failed', $e->getMessage());
             } catch (\Throwable $logError) {
@@ -679,7 +691,7 @@ class NotificationService
      */
     public function notifyTourAnnouncement(string $email, ?string $name, array $shows, array $metadata = []): bool
     {
-        $unsubscribeUrl = URL::signedRoute('divulgacao.parar', ['email' => $email]);
+        $unsubscribeUrl = MarketingOptOut::unsubscribeUrl($email);
         $headers = ['List-Unsubscribe' => "<{$unsubscribeUrl}>"];
 
         if (empty($metadata['sample'])) {

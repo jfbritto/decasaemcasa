@@ -9,6 +9,9 @@ return [
     // A lista pública dos eventos da Ciriguela no TakeTicket, lida na hora do disparo (DT6)
     'api_url' => 'https://taketicket.com.br/api/v1/events?organizer=ciriguela-sound',
 
+    // O detalhe de cada show, com os tipos de ingresso: a lista não olha estoque nem datas de venda
+    'api_event_url' => 'https://taketicket.com.br/api/v1/events/{slug}',
+
     // O link de cada show (DT7): o slug entra no lugar de {slug}
     'event_url' => 'https://taketicket.com.br/event/{slug}',
 
@@ -65,6 +68,21 @@ return [
         'VIX' => ['vitoria/es', 'vitoria - es', 'vitoria-es', 'vitoria es', 'vila velha', 'cariacica', 'guarapari', 'viana/es', 'linhares', 'colatina', 'cachoeiro', 'aracruz', 'espirito santo'],
         'BSB' => ['brasilia', 'taguatinga', 'ceilandia', 'aguas claras', 'samambaia', 'sobradinho', 'planaltina', 'asa sul', 'asa norte', 'lago sul', 'lago norte', 'sudoeste', 'cruzeiro/df', 'recanto das emas', 'vicente pires', 'valparaiso', 'aguas lindas', 'luziania', 'formosa', 'novo gama', 'cidade ocidental', 'anapolis', 'pirenopolis'],
         'GOIANIA' => ['goiania', 'aparecida de goiania', 'trindade', 'senador canedo', 'anapolis', 'pirenopolis', 'inhumas', 'goianira'],
+    ],
+
+    // Termo da lista acima que não conta quando o texto tem uma destas palavras
+    // (também sem acento, sem caixa e como palavra inteira): nomes que são
+    // bairros ou cidades de outro lugar. "São Paulo" como estado depois de outra
+    // cidade continua contando: o show é no estado da pessoa.
+    'city_exceptions' => [
+        'campinas' => ['goiania', 'setor campinas'],
+        'sao paulo' => ['belo horizonte', 'bh'],
+        'santo andre' => ['belo horizonte', 'bh'],
+        'sao bernardo' => ['belo horizonte', 'bh'],
+        'sao goncalo' => ['rio abaixo'],
+        'espirito santo' => ['pinhal'],
+        'santa barbara' => ['mg', 'minas'],
+        'trindade' => ['florianopolis', 'sc'],
     ],
 
 ];

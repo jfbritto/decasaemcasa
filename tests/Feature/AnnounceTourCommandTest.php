@@ -16,8 +16,11 @@ use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Sleep;
 use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mailer\Transport\AbstractTransport;
 use Symfony\Component\Mime\Email;
 use Tests\Concerns\FakesTourShows;
 use Tests\Concerns\MakesInscriptions;
@@ -146,7 +149,7 @@ class AnnounceTourCommandTest extends TestCase
     {
         $this->twoPeople();
 
-        $this->artisan('inscriptions:announce-tour')
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
             ->expectsConfirmation('Enviar a divulgação da turnê para 2 pessoa(s)?', 'yes')
             ->expectsOutputToContain('Enviados: 2. Falhas: 0.')
             ->assertSuccessful();
@@ -195,7 +198,7 @@ class AnnounceTourCommandTest extends TestCase
         $this->assertStringNotContainsString('Acompanhe tudo pelo app', $html);
 
         // Rodar de novo não manda para ninguém
-        $this->artisan('inscriptions:announce-tour')
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
             ->expectsOutputToContain('Ninguém para receber.')
             ->assertSuccessful();
 
@@ -206,7 +209,7 @@ class AnnounceTourCommandTest extends TestCase
     {
         $this->twoPeople();
 
-        $this->artisan('inscriptions:announce-tour')
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
             ->expectsConfirmation('Enviar a divulgação da turnê para 2 pessoa(s)?', 'no')
             ->expectsOutputToContain('Nada foi enviado.')
             ->assertSuccessful();
@@ -269,7 +272,7 @@ class AnnounceTourCommandTest extends TestCase
             MarketingOptOut::record('bia@example.com');
         });
 
-        $this->artisan('inscriptions:announce-tour')
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
             ->expectsConfirmation('Enviar a divulgação da turnê para 2 pessoa(s)?', 'yes')
             ->expectsOutputToContain('Enviados: 1. Falhas: 0.')
             ->expectsOutputToContain('Pulados porque receberam ou pediram para não receber durante a rodada: 1.')
@@ -342,7 +345,7 @@ class AnnounceTourCommandTest extends TestCase
         $this->twoPeople();
 
         config(['mail.default' => '']);
-        $this->artisan('inscriptions:announce-tour')
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
             ->expectsOutputToContain('MAIL_MAILER vazio')
             ->assertFailed();
         $this->artisan('inscriptions:announce-tour --to=joao.velunora@example.com')
@@ -355,7 +358,7 @@ class AnnounceTourCommandTest extends TestCase
 
         $this->app['env'] = 'production';
         config(['mail.default' => 'log', 'app.url' => 'https://decasaemcasa.example']);
-        $this->artisan('inscriptions:announce-tour')
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
             ->expectsOutputToContain('não entrega e-mail de verdade')
             ->assertFailed();
 
@@ -373,9 +376,10 @@ class AnnounceTourCommandTest extends TestCase
         $lock = Cache::lock(AnnounceTour::LOCK, 60);
         $lock->get();
 
-        $this->artisan('inscriptions:announce-tour')
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
             ->expectsConfirmation('Enviar a divulgação da turnê para 2 pessoa(s)?', 'yes')
             ->expectsOutputToContain('Já tem um envio da divulgação da turnê em andamento')
+            ->expectsOutputToContain('use --liberar-trava')
             ->assertFailed();
 
         $lock->release();
@@ -399,11 +403,170 @@ class AnnounceTourCommandTest extends TestCase
             return false;
         });
 
-        $this->artisan('inscriptions:announce-tour')
-            ->expectsConfirmation('Enviar a divulgação da turnê para 3 pessoa(s)?', 'yes')
+        // Com --limite, a rodada que parou não diz quantas "ficaram": ficaram mais
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores --limite=2')
+            ->expectsConfirmation('Enviar a divulgação da turnê para 2 pessoa(s)?', 'yes')
             ->expectsOutputToContain('Enviados: 0. Falhas: 1.')
             ->expectsOutputToContain('O provedor de e-mail recusou por limite ou cota. Rode de novo mais tarde')
+            ->doesntExpectOutputToContain('Ficaram')
             ->assertFailed();
+    }
+
+    public function test_dry_run_mostra_a_situacao_de_cada_show(): void
+    {
+        $this->fakeTourApi(['BH', 'SP', 'CAMPINAS', 'RIO'], [], [
+            'BH' => [$this->tourTicketType(['available' => 0])],
+            'CAMPINAS' => [$this->tourTicketType(['sale_end' => '2026-12-20T03:00:00.000000Z'])],
+        ]);
+        $this->twoPeople();
+
+        $this->artisan('inscriptions:announce-tour --dry-run')
+            ->expectsTable(['Show', 'Cidade', 'Data', 'No TakeTicket', 'Pessoas que recebem'], [
+                ['BH', 'Belo Horizonte (MG)', '02/03/2027 21h00', 'esgotado', 0],
+                ['SP', 'São Paulo (SP)', '03/03/2027 21h00', 'à venda', 0],
+                ['CAMPINAS', 'Campinas (SP)', '16/03/2027 21h00', 'fora do período de venda', 0],
+                ['RIO', 'Rio de Janeiro (RJ)', '17/03/2027 21h00', 'à venda', 1],
+                ['VIX', '', '', 'fora da API', 0],
+                ['BSB', '', '', 'fora da API', 0],
+                ['GOIANIA', '', '', 'fora da API', 0],
+            ])
+            // Bia só tinha BH, que esgotou; Ana fica com o Rio
+            ->expectsOutputToContain('Recebem: 1 pessoa(s).')
+            ->expectsOutputToContain('1 sem show à venda agora')
+            ->assertSuccessful();
+
+        // Nenhum à venda: o --dry-run mostra a tabela e avisa; o envio e o --to recusam
+        $this->fakeTourApi(['BH'], [], ['BH' => [$this->tourTicketType(['available' => 0])]]);
+        $this->artisan('inscriptions:announce-tour --dry-run')
+            ->expectsOutputToContain('Nenhum show da turnê está à venda no TakeTicket agora: o envio de verdade não roda.')
+            ->assertSuccessful();
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
+            ->expectsOutputToContain('Nenhum show da turnê está à venda no TakeTicket agora. Nada foi enviado.')
+            ->assertFailed();
+        $this->assertSame(0, Notification::count());
+    }
+
+    public function test_detalhe_do_show_com_erro_para_sem_enviar(): void
+    {
+        $this->twoPeople();
+        $this->fakeTourApi(null, [], ['SP' => 500]);
+
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
+            ->expectsOutputToContain('O TakeTicket não devolveu os ingressos do show SP (HTTP 500). Nada foi enviado.')
+            ->assertFailed();
+
+        $this->assertSame(0, Notification::count());
+    }
+
+    public function test_envio_de_verdade_exige_o_arquivo_de_hashes_ou_a_opcao_explicita(): void
+    {
+        $this->twoPeople();
+
+        $this->artisan('inscriptions:announce-tour')
+            ->expectsOutputToContain('Falta o arquivo de quem já comprou: --excluir-hashes=<arquivo>. Para mandar sem ele, inclusive para quem já comprou, use --sem-excluir-compradores. Nada foi enviado.')
+            ->assertFailed();
+
+        $file = $this->hashesFile(['BH;'.hash('sha256', 'ana@example.com')]);
+        $this->artisan("inscriptions:announce-tour --excluir-hashes={$file} --sem-excluir-compradores")
+            ->expectsOutputToContain('Use --excluir-hashes ou --sem-excluir-compradores, não os dois.')
+            ->assertFailed();
+        unlink($file);
+
+        // O --dry-run e o --to não precisam do arquivo
+        $this->artisan('inscriptions:announce-tour --dry-run')->assertSuccessful();
+        $this->artisan('inscriptions:announce-tour --to=joao.velunora@example.com')->assertSuccessful();
+
+        $this->assertSame(0, Notification::where('status', 'sent')->whereNull('metadata->sample')->count());
+    }
+
+    public function test_limite_manda_so_os_primeiros_e_a_rodada_seguinte_continua(): void
+    {
+        $this->twoPeople();
+        $this->makeInscription($this->bh, ['email' => 'caio@example.com']);
+
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores --limite=2')
+            ->expectsOutputToContain('Com --limite=2: esta rodada manda para 2 de 3 pessoa(s).')
+            ->expectsConfirmation('Enviar a divulgação da turnê para 2 pessoa(s)?', 'yes')
+            ->expectsOutputToContain('Enviados: 2. Falhas: 0.')
+            ->expectsOutputToContain('Ficaram 1 pessoa(s) para a próxima rodada.')
+            ->assertSuccessful();
+
+        $this->assertSame(2, $this->sentCount());
+
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores --limite=2')
+            ->expectsConfirmation('Enviar a divulgação da turnê para 1 pessoa(s)?', 'yes')
+            ->expectsOutputToContain('Enviados: 1. Falhas: 0.')
+            ->doesntExpectOutputToContain('Ficaram')
+            ->assertSuccessful();
+
+        $this->assertSame(3, $this->sentCount());
+        $this->assertSame(3, Notification::distinct()->count('recipient'));
+
+        foreach (['0', 'abc', '-1'] as $invalid) {
+            $this->artisan("inscriptions:announce-tour --sem-excluir-compradores --limite={$invalid}")
+                ->expectsOutputToContain('O --limite precisa ser um número inteiro maior que zero.')
+                ->assertFailed();
+        }
+    }
+
+    public function test_409_de_idempotencia_do_resend_conta_como_entregue(): void
+    {
+        $this->twoPeople();
+        // O Resend já aceitou estes envios numa rodada que ficou "failed": a mesma
+        // chave com conteúdo diferente volta 409 invalid_idempotent_request
+        Mail::extend('resend409', fn () => new class extends AbstractTransport
+        {
+            protected function doSend(SentMessage $message): void
+            {
+                throw new TransportException('Request to the Resend API failed. Reason: Same idempotency key used with a different request payload. Change your idempotency key or payload.');
+            }
+
+            public function __toString(): string
+            {
+                return 'resend409';
+            }
+        });
+        config(['mail.mailers.resend409' => ['transport' => 'resend409'], 'mail.default' => 'resend409']);
+
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
+            ->expectsConfirmation('Enviar a divulgação da turnê para 2 pessoa(s)?', 'yes')
+            ->expectsOutputToContain('Enviados: 2. Falhas: 0.')
+            ->assertSuccessful();
+
+        $this->assertSame(2, $this->sentCount());
+        $this->assertTrue(Notification::where('recipient', 'ana@example.com')->sole()->metadata['idempotent_replay']);
+
+        // Sem a chave (o exemplo do --to), o mesmo erro é falha de verdade
+        $this->artisan('inscriptions:announce-tour --to=joao.velunora@example.com')
+            ->expectsOutputToContain('Falha ao enviar o exemplo')
+            ->assertFailed();
+        $this->assertSame('failed', Notification::where('recipient', 'joao.velunora@example.com')->sole()->status);
+    }
+
+    public function test_liberar_trava_de_uma_rodada_que_morreu(): void
+    {
+        $lock = Cache::lock(AnnounceTour::LOCK, 3600);
+        $lock->get();
+
+        $this->artisan('inscriptions:announce-tour --liberar-trava')
+            ->expectsOutputToContain('Trava liberada.')
+            ->assertSuccessful();
+
+        $this->assertTrue(Cache::lock(AnnounceTour::LOCK, 10)->get());
+        $this->assertSame(0, Notification::count());
+    }
+
+    public function test_html_no_nome_do_teatro_e_escapado(): void
+    {
+        $this->fakeTourApi([], [$this->tourEvent('BH', ['location' => '<b>Teatro</b> & <script>alert(1)</script>', 'city' => 'Belo <i>Horizonte</i>'])]);
+
+        $this->artisan('inscriptions:announce-tour --to=joao.velunora@example.com')->assertSuccessful();
+
+        $html = $this->messages()[0]->getHtmlBody();
+        $this->assertStringContainsString('&lt;b&gt;Teatro&lt;/b&gt; &amp; &lt;script&gt;alert(1)&lt;/script&gt;', $html);
+        $this->assertStringContainsString('Cartaz do show de Marcos Almeida em Belo &lt;i&gt;Horizonte&lt;/i&gt;', $html);
+        $this->assertStringNotContainsString('<script>', $html);
+        $this->assertStringNotContainsString('<b>Teatro</b>', $html);
     }
 
     public function test_o_painel_nao_reenvia_a_divulgacao_da_turne(): void
@@ -428,7 +591,7 @@ class AnnounceTourCommandTest extends TestCase
         // Mailer que não existe: o sendEmail registra "failed" e devolve false
         config(['mail.default' => 'inexistente']);
 
-        $this->artisan('inscriptions:announce-tour')
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
             ->expectsConfirmation('Enviar a divulgação da turnê para 4 pessoa(s)?', 'yes')
             ->expectsOutputToContain('Enviados: 0. Falhas: 3.')
             ->expectsOutputToContain('Parei depois de 3 falhas seguidas')
@@ -439,7 +602,7 @@ class AnnounceTourCommandTest extends TestCase
 
         // Na rodada seguinte, quem falhou volta (para o fim da fila)
         config(['mail.default' => 'array']);
-        $this->artisan('inscriptions:announce-tour')
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
             ->expectsConfirmation('Enviar a divulgação da turnê para 4 pessoa(s)?', 'yes')
             ->expectsOutputToContain('Enviados: 4. Falhas: 0.')
             ->assertSuccessful();

@@ -9,6 +9,7 @@ use App\Participants\TourAnnouncementAudience;
 use App\Participants\TourAnnouncementRecipient;
 use App\Services\NotificationService;
 use App\TourAnnouncement\PurchasedHashes;
+use App\TourAnnouncement\TourCatalog;
 use App\TourAnnouncement\TourShow;
 use App\TourAnnouncement\TourShows;
 use Illuminate\Console\Command;
@@ -28,7 +29,10 @@ class AnnounceTour extends Command
     protected $signature = 'inscriptions:announce-tour
         {--to= : Manda um exemplo só para este e-mail, com todos os shows à venda}
         {--dry-run : Mostra quem recebe, sem enviar nada}
-        {--excluir-hashes= : Arquivo com os hashes de quem já comprou (CHAVE;sha256 ou sha256 por linha)}';
+        {--excluir-hashes= : Arquivo com os hashes de quem já comprou (CHAVE;sha256 ou sha256 por linha), obrigatório no envio}
+        {--sem-excluir-compradores : Manda sem o arquivo de hashes, inclusive para quem já comprou}
+        {--limite= : Manda só para as N primeiras pessoas da rodada; rodar de novo continua de onde parou}
+        {--liberar-trava : Libera a trava de uma rodada que morreu no meio (SSH caiu) e não envia nada}';
 
     protected $description = 'Manda a divulgação dos shows da turnê perto de cada pessoa que se inscreveu no De Casa em Casa';
 
@@ -41,6 +45,13 @@ class AnnounceTour extends Command
 
     public function handle(TourShows $tourShows, TourAnnouncementAudience $audience, NotificationService $notifications): int
     {
+        if ($this->option('liberar-trava')) {
+            Cache::lock(self::LOCK)->forceRelease();
+            $this->info('Trava liberada. Confira antes que nenhuma rodada está rodando em outra sessão. Nada foi enviado.');
+
+            return self::SUCCESS;
+        }
+
         // "--to" sem valor chega como null: não pode cair no envio para todos
         $sample = $this->input->hasParameterOption('--to');
         $dryRun = (bool) $this->option('dry-run');
@@ -58,17 +69,42 @@ class AnnounceTour extends Command
             return self::FAILURE;
         }
 
+        $withoutBuyers = (bool) $this->option('sem-excluir-compradores');
+        if ($withoutBuyers && filled($hashesPath)) {
+            $this->error('Use --excluir-hashes ou --sem-excluir-compradores, não os dois. Nada foi enviado.');
+
+            return self::FAILURE;
+        }
+
+        // No envio de verdade, quem já comprou só recebe se isso for dito com todas as letras
+        if (! $sample && ! $dryRun && blank($hashesPath) && ! $withoutBuyers) {
+            $this->error('Falta o arquivo de quem já comprou: --excluir-hashes=<arquivo>. Para mandar sem ele, inclusive para quem já comprou, use --sem-excluir-compradores. Nada foi enviado.');
+
+            return self::FAILURE;
+        }
+
+        $limit = $this->option('limite');
+        if ($this->input->hasParameterOption('--limite') && (! is_string($limit) || ! ctype_digit($limit) || (int) $limit < 1)) {
+            $this->error('O --limite precisa ser um número inteiro maior que zero. Nada foi enviado.');
+
+            return self::FAILURE;
+        }
+        $limit = is_string($limit) ? (int) $limit : null;
+
         $problem = $this->sendingProblem();
 
         try {
-            $shows = $tourShows->available();
+            $catalog = $tourShows->catalog();
         } catch (RuntimeException $e) {
             $this->error($e->getMessage().' Nada foi enviado.');
 
             return self::FAILURE;
         }
 
-        if ($shows === []) {
+        $shows = $catalog->onSale;
+
+        // No --dry-run a tabela mostra a situação de cada show mesmo sem nenhum à venda
+        if ($shows === [] && ! $dryRun) {
             $this->error('Nenhum show da turnê está à venda no TakeTicket agora. Nada foi enviado.');
 
             return self::FAILURE;
@@ -87,7 +123,7 @@ class AnnounceTour extends Command
         }
 
         $result = $audience->build($shows, $purchased);
-        $this->report($shows, $result);
+        $this->report($catalog, $result);
 
         if (filled($hashesPath)) {
             $this->line("Arquivo de quem já comprou: {$purchased->count()} hash(es).");
@@ -96,6 +132,9 @@ class AnnounceTour extends Command
         }
 
         if ($dryRun) {
+            if ($shows === []) {
+                $this->warn('Nenhum show da turnê está à venda no TakeTicket agora: o envio de verdade não roda.');
+            }
             if ($problem !== null) {
                 $this->warn($problem.' Assim o envio de verdade não roda.');
             }
@@ -117,6 +156,14 @@ class AnnounceTour extends Command
             return self::SUCCESS;
         }
 
+        // Só os N primeiros: quem receber sai da lista, e a próxima rodada continua dali
+        $left = 0;
+        if ($limit !== null && $limit < count($recipients)) {
+            $left = count($recipients) - $limit;
+            $recipients = array_slice($recipients, 0, $limit);
+            $this->line("Com --limite={$limit}: esta rodada manda para {$limit} de ".($limit + $left).' pessoa(s).');
+        }
+
         if (! $this->confirm('Enviar a divulgação da turnê para '.count($recipients).' pessoa(s)?', false)) {
             $this->info('Nada foi enviado.');
 
@@ -129,15 +176,22 @@ class AnnounceTour extends Command
 
         if (! $lock->get()) {
             $this->error('Já tem um envio da divulgação da turnê em andamento. Espere ele terminar. Nada foi enviado.');
+            $this->line('Se a rodada anterior morreu no meio (o SSH caiu), confira que nenhuma outra está rodando e use --liberar-trava.');
 
             return self::FAILURE;
         }
 
         try {
-            return $this->sendAll($recipients, $notifications);
+            $code = $this->sendAll($recipients, $notifications);
         } finally {
             $lock->release();
         }
+
+        if ($left > 0 && $code === self::SUCCESS) {
+            $this->line("Ficaram {$left} pessoa(s) para a próxima rodada. Rode de novo (com ou sem --limite) para continuar.");
+        }
+
+        return $code;
     }
 
     /**
@@ -201,10 +255,9 @@ class AnnounceTour extends Command
     }
 
     /**
-     * @param  array<string, TourShow>  $shows
      * @param  array{recipients: list<TourAnnouncementRecipient>, excluded: array<string, int>}  $result
      */
-    private function report(array $shows, array $result): void
+    private function report(TourCatalog $catalog, array $result): void
     {
         $people = array_fill_keys(array_keys(config('tour_announcement.shows')), 0);
         foreach ($result['recipients'] as $recipient) {
@@ -214,12 +267,12 @@ class AnnounceTour extends Command
         }
 
         $rows = [];
-        foreach ($shows as $key => $show) {
-            $rows[] = [$key, $show->place(), $show->shortDate(), 'à venda', $people[$key]];
+        foreach ($catalog->listed as $key => $show) {
+            $rows[] = [$key, $show->place(), $show->shortDate(), $catalog->statuses[$key], $people[$key]];
         }
-        foreach (array_keys(config('tour_announcement.shows')) as $key) {
-            if (! isset($shows[$key])) {
-                $rows[] = [$key, '', '', 'fora da API', 0];
+        foreach ($catalog->statuses as $key => $status) {
+            if (! isset($catalog->listed[$key])) {
+                $rows[] = [$key, '', '', $status, 0];
             }
         }
 

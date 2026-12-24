@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Quem pediu para não receber divulgação, pelo e-mail normalizado (spec
@@ -16,6 +17,16 @@ class MarketingOptOut extends Model
     protected $casts = [
         'opted_out_at' => 'datetime',
     ];
+
+    /**
+     * O link de "Não quero mais receber" para o e-mail. A assinatura é só do
+     * caminho e da query (signed:relative na rota): um proxy que entregue o
+     * pedido como http, ou outro nome do mesmo site, não invalida o link.
+     */
+    public static function unsubscribeUrl(string $email): string
+    {
+        return url(URL::signedRoute('divulgacao.parar', ['email' => Participant::normalizeEmail($email)], absolute: false));
+    }
 
     /**
      * Grava uma vez só: repetir não muda a data.

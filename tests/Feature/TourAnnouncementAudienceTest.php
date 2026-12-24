@@ -223,6 +223,43 @@ class TourAnnouncementAudienceTest extends TestCase
         $this->assertSame(2, $result['excluded']['already_bought']);
     }
 
+    public function test_excecoes_de_cidade_com_nome_de_bairro_ou_cidade_de_outro_lugar(): void
+    {
+        $regions = new TourRegions;
+
+        foreach ([
+            // "campinas" não conta em Goiânia nem no Setor Campinas
+            'Setor Campinas, Goiânia' => ['GOIANIA'],
+            'Setor Campinas' => [],
+            'Campinas - SP' => ['CAMPINAS'],
+            // "São Paulo" como estado depois de outra cidade continua contando
+            'Campinas, São Paulo' => ['SP', 'CAMPINAS'],
+            // Bairros de BH
+            'Bairro São Paulo, Belo Horizonte' => ['BH'],
+            'São Bernardo - BH' => [],
+            'Santo André, Belo Horizonte' => ['BH'],
+            'Santo André - SP' => ['SP'],
+            // São Gonçalo do Rio Abaixo (MG)
+            'São Gonçalo do Rio Abaixo' => [],
+            'São Gonçalo, RJ' => ['RIO'],
+            // Espírito Santo do Pinhal (SP)
+            'Espírito Santo do Pinhal' => [],
+            'Vila Velha, Espírito Santo' => ['VIX'],
+            // Santa Bárbara (MG)
+            'Santa Bárbara - MG' => [],
+            'Santa Bárbara, Minas Gerais' => [],
+            "Santa Bárbara d'Oeste" => ['CAMPINAS'],
+            // Trindade, bairro de Florianópolis
+            'Trindade, Florianópolis' => [],
+            'Trindade - SC' => [],
+            'Trindade, GO' => ['GOIANIA'],
+            // A exceção também é palavra inteira: "sc" não pega "Oscar"
+            'Rua Oscar, Trindade' => ['GOIANIA'],
+        ] as $city => $expected) {
+            $this->assertEqualsCanonicalizing($expected, $regions->showsFor(null, $city), $city);
+        }
+    }
+
     public function test_regras_vem_do_config(): void
     {
         config(['tour_announcement.by_city' => ['VIX' => ['velunora do norte']]]);

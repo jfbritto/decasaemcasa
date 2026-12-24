@@ -7,7 +7,6 @@ use App\Models\MarketingOptOut;
 use App\Participants\AppAnnouncementAudience;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\URL;
 use Tests\Concerns\MakesInscriptions;
 use Tests\TestCase;
 
@@ -22,7 +21,7 @@ class MarketingOptOutTest extends TestCase
 
     private function link(string $email = 'maria@example.com'): string
     {
-        return URL::signedRoute('divulgacao.parar', ['email' => $email]);
+        return MarketingOptOut::unsubscribeUrl($email);
     }
 
     public function test_get_mostra_o_botao_e_nao_grava(): void
@@ -58,13 +57,38 @@ class MarketingOptOutTest extends TestCase
         $this->get($this->link())->assertOk()->assertSee('Pronto')->assertDontSee('Não quer mais receber?');
     }
 
+    public function test_o_botao_da_pagina_posta_no_action_dela_e_grava(): void
+    {
+        $page = $this->get($this->link())->assertOk()->getContent();
+
+        $this->assertSame(1, preg_match('/<form[^>]*method="POST"[^>]*action="([^"]+)"|<form[^>]*action="([^"]+)"[^>]*method="POST"/i', $page, $match));
+        $action = html_entity_decode($match[1] !== '' ? $match[1] : $match[2], ENT_QUOTES | ENT_HTML5);
+
+        $this->post($action)->assertOk()->assertSee('Pronto');
+
+        $this->assertTrue(MarketingOptOut::contains('maria@example.com'));
+    }
+
+    public function test_o_link_vale_com_outro_esquema_ou_host_atras_de_proxy(): void
+    {
+        // Sem TrustProxies, o app pode se ver em http e com outro host atrás do
+        // proxy da hospedagem: a assinatura relativa cobre só caminho e query
+        $link = $this->link();
+        $this->assertStringStartsWith('http://localhost/', $link);
+        $outro = str_replace('http://localhost/', 'https://decasaemcasa.example/', $link);
+
+        $this->get($outro)->assertOk()->assertSee('Não quer mais receber?');
+        $this->post($outro)->assertOk()->assertSee('Pronto');
+        $this->assertSame(1, MarketingOptOut::count());
+    }
+
     public function test_o_post_nao_passa_pelo_csrf_e_os_dois_exigem_assinatura(): void
     {
         // Nos testes o Laravel não confere o CSRF: a prova é a rota tirar o middleware
         $post = Route::getRoutes()->getByName('divulgacao.parar.confirmar');
         $this->assertContains(VerifyCsrfToken::class, $post->excludedMiddleware());
-        $this->assertContains('signed', $post->gatherMiddleware());
-        $this->assertContains('signed', Route::getRoutes()->getByName('divulgacao.parar')->gatherMiddleware());
+        $this->assertContains('signed:relative', $post->gatherMiddleware());
+        $this->assertContains('signed:relative', Route::getRoutes()->getByName('divulgacao.parar')->gatherMiddleware());
         $this->assertSame($post->uri(), Route::getRoutes()->getByName('divulgacao.parar')->uri());
         // Sem limite por IP no POST: o um clique de muita gente vem dos mesmos servidores
         $this->assertEmpty(array_filter($post->gatherMiddleware(), fn ($middleware) => str_starts_with((string) $middleware, 'throttle')));

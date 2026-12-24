@@ -50,6 +50,19 @@ a mesma pessoa.
     como palavra inteira: antes e depois dele não pode haver letra nem número
     (assim "leme" não pega "Lemes"). A lista evita nomes ambíguos como Serra,
     Gama e Centro.
+  - **(c) Exceções por termo** (`city_exceptions` no config): o termo da regra
+    (b) não conta quando o texto também tem uma destas palavras (comparadas do
+    mesmo jeito, como palavra inteira), porque ali ele é bairro ou cidade de
+    outro lugar:
+    - campinas: goiania, setor campinas ("Setor Campinas, Goiânia");
+    - sao paulo, santo andre e sao bernardo: belo horizonte, bh (bairros de BH);
+    - sao goncalo: rio abaixo (São Gonçalo do Rio Abaixo, MG);
+    - espirito santo: pinhal (Espírito Santo do Pinhal, SP);
+    - santa barbara: mg, minas (Santa Bárbara, MG);
+    - trindade: florianopolis, sc (bairro de Florianópolis).
+
+    "São Paulo" como estado depois de outra cidade ("Osasco, São Paulo")
+    continua contando: o show é no estado da pessoa.
   - Quem não tem show perto não recebe.
 - **DT5. A regra fica em `config/tour_announcement.php`**: os encontros de
   fora, as duas regras, a chave de cada show e o slug dele no TakeTicket, o
@@ -66,8 +79,10 @@ comprou.
 - **DT6. Lidos na hora do disparo** de
   `GET https://taketicket.com.br/api/v1/events?organizer=ciriguela-sound`
   (pública, JSON; `data[]` com `slug`, `title`, `start_date`, `city`, `state`,
-  `location` e `banner_url`), seguindo `links.next` se houver mais páginas
-  (até 10).
+  `location` e `banner_url`). A lista vem em páginas de 15 e o `per_page` é
+  ignorado. O `links.next` do TakeTicket perde o `organizer` (o `paginate` de
+  lá não leva a query adiante), então a página seguinte é pedida no endereço do
+  config trocando só o `page` que o `links.next` indica (até 10 páginas).
   - Cada chave do config é ligada a um slug: BH
     `pre-venda-turne-marcos-almeida-2027`, SP
     `pre-venda-sp-turne-marcos-almeida-2027`, CAMPINAS
@@ -76,14 +91,29 @@ comprou.
     `pre-venda-vix-turne-marcos-almeida-2027`, BSB
     `pre-venda-bsb-turne-marcos-almeida-2027` e GOIANIA
     `pre-venda-goiania-turne-marcos-almeida-2027`.
-  - Show que não vem na API (esgotado, cancelado, fora do ar), sem data ou com a
-    data no passado sai do e-mail. Quem fica sem nenhum show não recebe naquela
-    rodada e é contado à parte.
+  - **A lista não olha estoque nem período de venda** (mostra todo evento
+    publicado e futuro). Por isso cada show da lista é conferido em
+    `GET https://taketicket.com.br/api/v1/events/{slug}` (`api_event_url`,
+    pública, só evento publicado), que traz `ticket_types[]` com `available`,
+    `sale_start` e `sale_end`. O show está à venda só se algum tipo tem
+    `available > 0` e agora está entre `sale_start` e `sale_end`, a mesma regra
+    do `TicketType::isOnSale` do TakeTicket.
+  - Cada show fica com uma situação (`App\TourAnnouncement\TourCatalog`): "à
+    venda", "esgotado" (há tipo no período, todos com `available` zero), "fora
+    do período de venda" (nenhum tipo no período), "sem data futura" e "fora da
+    API" (não veio na lista: cancelado, rascunho, fora do ar). Só "à venda" vai
+    no e-mail; o `--dry-run` mostra a situação de cada um.
+  - Quem fica sem nenhum show à venda não recebe naquela rodada e é contado à
+    parte ("sem show à venda agora"); volta numa rodada seguinte se o show
+    voltar a vender.
   - A API devolve a data em UTC (`2027-03-03T00:00:00Z` é 2 de março, 21h, em
     Brasília, como a página do show mostra). A data é convertida para
     `America/Sao_Paulo` antes de virar texto.
-  - API fora do ar, resposta que não é JSON ou nenhum show à venda: o comando dá
-    erro e não envia nada (também no `--dry-run` e no `--to`).
+  - API fora do ar, resposta que não é JSON, detalhe de um show com erro ou
+    estranho (outro `slug`, sem `ticket_types`): o comando dá erro e não envia
+    nada (também no `--dry-run` e no `--to`). Nenhum show à venda: o envio e o
+    `--to` dão erro; o `--dry-run` mostra a tabela e avisa que o envio não
+    roda.
 - **DT7. O link** é
   `https://taketicket.com.br/event/{slug}?utm_source=decasaemcasa&utm_medium=email&utm_campaign=turne-2027`.
   Sem preço no e-mail: muda por lote.
@@ -103,8 +133,11 @@ comprou.
     `scripts/taketicket-hashes-de-quem-comprou.php` (seção "Como o João roda em
     produção"). Ele nunca tem e-mail em claro, e este sistema nunca grava o
     arquivo.
-  - Sem `--excluir-hashes`, o `--dry-run` e o envio avisam que quem já comprou
-    também vai receber.
+  - **No envio de verdade o arquivo é obrigatório.** Sem ele, o comando para e
+    explica; mandar sem o arquivo (inclusive para quem já comprou) só com a
+    opção explícita `--sem-excluir-compradores`. As duas juntas dão erro. O
+    `--dry-run` e o `--to` não precisam do arquivo; sem ele, o `--dry-run` avisa
+    que quem já comprou também recebe.
 
 ## Pediram para não receber
 
@@ -119,7 +152,13 @@ comprou.
     devolve a página de pronto direto, com 200, sem redirecionar. Sem CSRF: a
     assinatura é a credencial, e o `List-Unsubscribe-Post` dos provedores faz o
     POST de um clique sem cookie.
-  - Assinatura inválida ou ausente dá 403 (middleware `signed`). E-mail inválido
+  - Assinatura inválida ou ausente dá 403 (middleware `signed:relative`). A
+    assinatura é relativa: cobre só o caminho e a query, nunca o esquema e o
+    host. O app não tem `TrustProxies`, então atrás do proxy da hospedagem ele
+    pode se ver em `http` e a assinatura absoluta daria 403 no link https do
+    e-mail. O link continua absoluto (`url()` em volta do
+    `URL::signedRoute(..., absolute: false)`, em
+    `MarketingOptOut::unsubscribeUrl`). E-mail inválido
     no link dá 404. O GET tem limite de 60 por minuto por IP; o POST não tem,
     porque o descadastro de um clique de muita gente chega dos mesmos servidores
     do Gmail e nenhum pode se perder (a assinatura já impede o abuso).
@@ -176,6 +215,12 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
   se uma nova tentativa repetir um envio que o Resend já aceitou, ele descarta
   a cópia por 24 horas. O exemplo do `--to` vai sem a chave, para poder ser
   mandado de novo. Os outros e-mails não mudam.
+  - **409 `invalid_idempotent_request` conta como entregue.** O Resend devolve
+    esse erro quando a mesma chave chega com outro conteúdo (o link de
+    descadastro ou um show que mudou entre as rodadas): o primeiro envio já foi
+    aceito. Com a chave de idempotência no envio, esse erro grava a notificação
+    como `sent` com `metadata.idempotent_replay = true`, e não como falha que
+    voltaria na rodada seguinte. Sem a chave (o `--to`), continua sendo falha.
 
 ## O comando
 
@@ -188,13 +233,29 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
     os shows à venda e `metadata.sample = true`. Não conta como recebido. E-mail
     inválido ou `--to` sem valor dão erro e não enviam nada. `--to` com
     `--dry-run` também.
-  - `--excluir-hashes=<arquivo>` (DT8), no `--dry-run` e no envio.
+  - `--excluir-hashes=<arquivo>` (DT8), no `--dry-run` e no envio, onde é
+    obrigatório; `--sem-excluir-compradores` manda sem ele.
+  - `--limite=N` manda só para as N primeiras pessoas da fila desta rodada
+    (inteiro maior que zero, senão erro). A confirmação e a barra contam só
+    essas N; no fim, diz quantas ficaram para a próxima rodada. Rodar de novo
+    continua de onde parou (DT10).
+  - `--liberar-trava` libera a trava de uma rodada que morreu no meio (SSH
+    caiu) e não envia nada. É o lugar do `cache:forget`: a trava é um
+    `Cache::lock`, que o `cache:forget` não solta em todo driver.
   - Sem `--dry-run` nem `--to`: mostra os mesmos números, pede confirmação (o
     padrão é "não") e manda um por um, com barra de progresso. No fim, enviados,
     falhas e pulados; se houve falha, diz que basta rodar de novo.
 - **DT14. Ritmo e proteções** (as da DA9 e da DA10, mais as daqui):
   - 1 segundo entre um envio e outro (`Sleep`), abaixo do limite de
     requisições por segundo da API do Resend.
+  - Cada chamada ao Resend espera no máximo 30 segundos (10 para conectar). O
+    cliente do pacote `resend/resend-laravel` usa um Guzzle sem tempo limite;
+    o `AppServiceProvider` registra o `Resend\Contracts\Client` de novo com o
+    tempo limite (`AppServiceProvider::RESEND_TIMEOUT`), sem mexer no `vendor`.
+    Os providers do app registram depois dos pacotes, então este vence, e o
+    transporte `resend` do e-mail usa o mesmo cliente. Uma chamada presa vira
+    falha da pessoa (volta na rodada seguinte) em vez de segurar a rodada e a
+    trava.
   - Sem mailer, ou `log` e `array` em produção: erro, nada enviado. Em
     produção, `APP_URL` precisa começar com `https://`, porque o link de
     descadastro sai dele.
@@ -217,22 +278,36 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
 
 ## Testes (PHPUnit, MySQL)
 
-- Seleção: as duas regras e a soma delas, palavra inteira, a deduplicação com o
+- Seleção: as duas regras e a soma delas, palavra inteira, as exceções de
+  cidade (os 19 casos: "Setor Campinas, Goiânia", os bairros de BH, São Gonçalo
+  do Rio Abaixo, Espírito Santo do Pinhal, Santa Bárbara de MG, Trindade de
+  Florianópolis, e "Osasco, São Paulo" ainda contando), a deduplicação com o
   nome da inscrição mais recente, os encontros de teste fora, o rejeitado fora
   e o cancelado dentro, a inscrição de encontro excluído dentro, o e-mail
   inválido contado, quem já recebeu e quem pediu para não receber fora.
 - API com `Http::fake`: os shows, o show ausente, a data em Brasília, a API fora
-  do ar.
+  do ar, a página seguinte pedida com o `organizer` (o `links.next` sem ele),
+  o esgotado e o fora do período de venda fora do e-mail com a situação de
+  cada um, e o detalhe com erro ou estranho dando erro.
 - Exclusão por hash: por show, de todos, e arquivo com linha inválida ou com
   `@` recusado.
-- Opt-out: GET não grava, POST grava, assinatura inválida dá 403, o comando não
-  manda para quem saiu, e o `announce-app` também não.
+- Opt-out: GET não grava, POST grava, o POST pelo `action` do formulário da
+  página grava, o link vale com outro esquema e host (assinatura relativa),
+  assinatura inválida dá 403, o comando não manda para quem saiu, e o
+  `announce-app` também não.
 - Comando: `--dry-run` não envia e mostra os números (e o show fora da API), o
   envio confirmado manda um por pessoa com os cabeçalhos e o texto puro, rodar
   de novo não manda, quem sai no meio da rodada é pulado, `--to` manda o
   exemplo com os sete shows sem tirar ninguém da lista, o limite do provedor
   para na hora, 3 falhas seguidas param e voltam na rodada seguinte, a trava e
-  as proteções.
+  as proteções. E mais: o `--dry-run` com a situação de cada show (esgotado,
+  fora do período, fora da API) e quem só tinha o esgotado contado à parte; o
+  detalhe com erro parando sem enviar; o envio sem o arquivo de hashes recusado
+  e as duas opções juntas também; o `--limite` mandando as N primeiras e a
+  rodada seguinte continuando, e o `--limite` inválido; o 409 de idempotência
+  gravado como enviado (e como falha no `--to`, sem a chave); o
+  `--liberar-trava`; o HTML no nome do teatro e da cidade escapado.
+- Resend: o cliente sai com tempo limite de 30 segundos.
 - E-mail: o texto, os links com UTM, nenhum travessão.
 
 ## Fora do escopo
@@ -257,12 +332,22 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
   ter DMARC, ou boa parte vai para o spam: o Gmail exige isso de quem manda
   muito.
 - SSH que cai no meio para a rodada; a trava segura uma nova rodada até
-  expirar (3 segundos por pessoa, no mínimo 1 hora). Rodar dentro do `screen`
-  (ou do `tmux`) se a HostGator tiver.
-- A lista de cidades compara por palavra inteira, mas alguns nomes também são
-  bairros de outras cidades ("Sumaré" em São Paulo, "Vila Formosa" em São
-  Paulo, "Leme" no Rio). Quem mora ali recebe um show a mais. O config é o lugar
-  de ajustar.
+  expirar (3 segundos por pessoa da rodada, no mínimo 1 hora). Rodar dentro do
+  `screen` (ou do `tmux`) se a HostGator tiver; se a rodada morrer, conferir
+  que nenhuma outra está rodando e usar `--liberar-trava`.
+- A lista de cidades compara por palavra inteira e tem as exceções da DT4c,
+  mas ainda pode haver nomes que são bairros de outras cidades ("Sumaré" em São
+  Paulo, "Vila Formosa" em São Paulo, "Leme" no Rio). Quem mora ali recebe um
+  show a mais. O config é o lugar de ajustar.
+- O 409 contado como entregue (DT12) supõe que o Resend só guarda a chave de
+  idempotência de um envio que ele aceitou. Isso não foi conferido na
+  documentação (a página não abriu daqui). Se ele também guardar a chave de um
+  envio recusado, alguém poderia ficar como recebido sem ter recebido: as
+  linhas com `metadata.idempotent_replay` em Notificações mostram quantas
+  foram, para conferir no painel do Resend.
+- A situação de cada show é lida na hora: um show que esgota no meio da rodada
+  continua no e-mail de quem ainda vai receber naquela rodada. Rodadas curtas
+  (`--limite`) diminuem isso.
 
 ## Como o João roda em produção
 
@@ -291,16 +376,45 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
    entram; pedido estornado, pendente, ingresso cancelado e evento de outra
    organizadora ficam de fora.
 
+   Proteger o arquivo logo que ele chega (são hashes, mas de e-mails de
+   compradores): `chmod 600 ~/hashes-turne.txt`.
+
    Depois, para a HostGator, fora da pasta do site:
-   `scp ~/hashes-turne.txt <o SSH da HostGator>:~/hashes-turne.txt`.
+   `scp ~/hashes-turne.txt <o SSH da HostGator>:~/hashes-turne.txt` e, lá,
+   `chmod 600 ~/hashes-turne.txt`.
 3. **Exemplo:** `php artisan inscriptions:announce-tour --to=<seu e-mail>`.
-   Conferir o e-mail que chegou, os banners, os links e o "Não quero mais
-   receber" (se clicar e confirmar, o seu e-mail entra na lista de quem saiu).
-4. **Números:** `php artisan inscriptions:announce-tour --dry-run --excluir-hashes=$HOME/hashes-turne.txt`.
-   Conferir os shows à venda, as pessoas por show, quem fica de fora e o
-   mailer (`resend`).
-5. **Disparo:** `php artisan inscriptions:announce-tour --excluir-hashes=$HOME/hashes-turne.txt`
-   e confirmar. Se a rodada parar (limite, cota ou SSH), gere o arquivo de
-   hashes de novo e rode de novo: só quem não recebeu volta para a lista.
-6. Depois do último envio, apagar o arquivo de hashes nos dois lugares
-   (`rm ~/hashes-turne.txt`).
+   Conferir o e-mail que chegou, os banners, os links e o rodapé. Abrir o "Não
+   quero mais receber" do e-mail no navegador e conferir que a página abre (com
+   o botão, e não um 403: o app não tem `TrustProxies`, e a assinatura relativa
+   da DT9 existe por isso). **Não clicar no botão**: o seu e-mail entraria na
+   lista de quem saiu.
+4. **Quem pediu para sair pela caixa do `noreply@`.** O e-mail do app (PR #11)
+   tinha o `List-Unsubscribe` com `mailto:`: quem clicou em "Cancelar
+   inscrição" no Gmail mandou um e-mail para o `noreply@`. Antes do disparo,
+   abrir essa caixa e gravar cada endereço que pediu para sair:
+
+   ```bash
+   php artisan tinker
+   >>> App\Models\MarketingOptOut::record('pessoa@exemplo.com');
+   ```
+
+   (uma linha por endereço; repetir não faz mal). O `--dry-run` seguinte já
+   conta essas pessoas em "pediram para não receber".
+5. **Números:** `php artisan inscriptions:announce-tour --dry-run --excluir-hashes=$HOME/hashes-turne.txt`.
+   Conferir a situação de cada show (só "à venda" vai no e-mail), as pessoas
+   por show, quem fica de fora e o mailer (`resend`).
+6. **Disparo em duas etapas**, dentro do `screen` (`screen -S turne`; se o SSH
+   cair, `screen -r turne` volta para a rodada):
+   - primeiro 200: `php artisan inscriptions:announce-tour --excluir-hashes=$HOME/hashes-turne.txt --limite=200`
+     e confirmar;
+   - olhar o painel do Resend (Emails e Metrics): devoluções (bounce) e
+     marcações de spam. Se estiverem altas, parar aqui e ver o que aconteceu;
+   - depois o resto: o mesmo comando sem o `--limite` (ou com `--limite` em
+     blocos), que continua de onde parou.
+
+   Se a rodada parar (limite, cota ou SSH), gere o arquivo de hashes de novo e
+   rode de novo: só quem não recebeu volta para a lista. Se ela morreu sem
+   soltar a trava ("Já tem um envio da divulgação da turnê em andamento"), confira que nenhuma outra
+   está rodando e use `php artisan inscriptions:announce-tour --liberar-trava`.
+7. Depois do último envio, apagar o arquivo de hashes **nos dois lugares**:
+   `rm ~/hashes-turne.txt` no Mac e na HostGator.

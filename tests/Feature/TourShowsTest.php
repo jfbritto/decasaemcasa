@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\TourAnnouncement\PurchasedHashes;
+use App\TourAnnouncement\TourCatalog;
 use App\TourAnnouncement\TourShows;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
@@ -75,25 +77,87 @@ class TourShowsTest extends TestCase
         $this->assertNull($vix->bannerUrl);
     }
 
-    public function test_segue_a_proxima_pagina(): void
+    public function test_segue_a_proxima_pagina_repondo_a_organizadora(): void
     {
+        // O "links.next" do TakeTicket vem sem o organizer (o paginate não leva a query)
         Http::preventStrayRequests();
         Http::fake([
-            'taketicket.com.br/api/v1/events?organizer=ciriguela-sound' => Http::response([
-                'data' => [$this->tourEvent('BH')],
-                'links' => ['next' => 'https://taketicket.com.br/api/v1/events?organizer=ciriguela-sound&page=2'],
-            ]),
+            'taketicket.com.br/api/v1/events/*' => fn (Request $request) => Http::response(
+                ['slug' => basename(parse_url($request->url(), PHP_URL_PATH)), 'ticket_types' => [$this->tourTicketType()]]
+            ),
             'taketicket.com.br/api/v1/events?organizer=ciriguela-sound&page=2' => Http::response([
                 'data' => [$this->tourEvent('SP')],
                 'links' => ['next' => null],
             ]),
+            'taketicket.com.br/api/v1/events?organizer=ciriguela-sound' => Http::response([
+                'data' => [$this->tourEvent('BH')],
+                'links' => ['next' => 'https://taketicket.com.br/api/v1/events?page=2'],
+            ]),
         ]);
 
         $this->assertSame(['BH', 'SP'], array_keys(app(TourShows::class)->available()));
+        Http::assertSent(fn (Request $request) => $request->url() === 'https://taketicket.com.br/api/v1/events?organizer=ciriguela-sound&page=2');
+        Http::assertNotSent(fn (Request $request) => $request->url() === 'https://taketicket.com.br/api/v1/events?page=2');
+    }
+
+    public function test_esgotado_ou_fora_do_periodo_de_venda_sai_e_a_situacao_de_cada_show_fica_no_catalogo(): void
+    {
+        $this->fakeTourApi(['BH', 'SP', 'CAMPINAS', 'RIO', 'VIX'], [], [
+            // Esgotado: dentro do período, sem ingresso
+            'SP' => [$this->tourTicketType(['available' => 0])],
+            // O lote acabou e o próximo ainda não abriu
+            'CAMPINAS' => [
+                $this->tourTicketType(['sale_end' => '2026-12-20T03:00:00.000000Z']),
+                $this->tourTicketType(['sale_start' => '2027-01-10T03:00:00.000000Z']),
+            ],
+            // Meia esgotada, inteira à venda: está à venda
+            'RIO' => [$this->tourTicketType(['available' => 0, 'is_half_price' => true]), $this->tourTicketType()],
+            // Sem nenhum tipo de ingresso
+            'VIX' => [],
+        ]);
+
+        $catalog = app(TourShows::class)->catalog();
+
+        $this->assertSame(['BH', 'RIO'], array_keys($catalog->onSale));
+        $this->assertSame([
+            'BH' => TourCatalog::ON_SALE,
+            'SP' => TourCatalog::SOLD_OUT,
+            'CAMPINAS' => TourCatalog::OUT_OF_SALE,
+            'RIO' => TourCatalog::ON_SALE,
+            'VIX' => TourCatalog::OUT_OF_SALE,
+            'BSB' => TourCatalog::NOT_LISTED,
+            'GOIANIA' => TourCatalog::NOT_LISTED,
+        ], $catalog->statuses);
+        $this->assertSame(['BH', 'SP', 'CAMPINAS', 'RIO', 'VIX'], array_keys($catalog->listed));
+    }
+
+    public function test_detalhe_com_erro_ou_estranho_da_erro(): void
+    {
+        foreach ([500, 404] as $status) {
+            $this->fakeTourApi(['BH', 'SP'], [], ['SP' => $status]);
+
+            try {
+                app(TourShows::class)->catalog();
+                $this->fail("O detalhe com HTTP {$status} devia dar erro.");
+            } catch (RuntimeException $e) {
+                $this->assertSame("O TakeTicket não devolveu os ingressos do show SP (HTTP {$status}).", $e->getMessage());
+            }
+        }
+
+        // Detalhe sem ticket_types ou de outro slug
+        Http::swap(new HttpFactory);
+        Http::fake([
+            'taketicket.com.br/api/v1/events/*' => Http::response(['slug' => 'outro-evento-velunora', 'ticket_types' => []]),
+            'taketicket.com.br/api/v1/events?*' => Http::response(['data' => [$this->tourEvent('BH')], 'links' => ['next' => null]]),
+        ]);
+
+        $this->expectExceptionMessage('O TakeTicket não devolveu os ingressos do show BH como esperado.');
+        app(TourShows::class)->catalog();
     }
 
     public function test_api_fora_do_ar_ou_sem_json_da_erro(): void
     {
+        Http::swap(new HttpFactory);
         Http::preventStrayRequests();
         Http::fake(['taketicket.com.br/*' => Http::sequence()->push('erro', 500)->push('<html>', 200)]);
 
