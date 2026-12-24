@@ -120,7 +120,9 @@ comprou.
     assinatura é a credencial, e o `List-Unsubscribe-Post` dos provedores faz o
     POST de um clique sem cookie.
   - Assinatura inválida ou ausente dá 403 (middleware `signed`). E-mail inválido
-    no link dá 404. Limite de 20 por minuto por IP.
+    no link dá 404. O GET tem limite de 60 por minuto por IP; o POST não tem,
+    porque o descadastro de um clique de muita gente chega dos mesmos servidores
+    do Gmail e nenhum pode se perder (a assinatura já impede o abuso).
   - A página de pronto lembra que os avisos das inscrições continuam chegando:
     a escolha vale para divulgação, não para os e-mails da inscrição.
   - O comando nunca manda para quem está na tabela (confere na seleção e de novo
@@ -167,9 +169,13 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
 - **DT12. Envio.** `NotificationService::notifyTourAnnouncement` chama o
   `sendEmail` de sempre, com o canal `tour_announcement` e
   `metadata = ['inscription_id' => <a mais recente>, 'shows' => [chaves]]`.
-  O `sendEmail` ganhou dois parâmetros opcionais: a view de texto puro e o link
-  de descadastro, que troca o `mailto:` do `List-Unsubscribe` pelo link https.
-  Os outros e-mails não mudam.
+  O `sendEmail` ganhou dois parâmetros opcionais: a view de texto puro e
+  cabeçalhos que entram no lugar dos de sempre. A divulgação usa isso para
+  trocar o `mailto:` do `List-Unsubscribe` pelo link https assinado e para
+  mandar a `Resend-Idempotency-Key` (`turne-2027-` mais o sha256 do e-mail):
+  se uma nova tentativa repetir um envio que o Resend já aceitou, ele descarta
+  a cópia por 24 horas. O exemplo do `--to` vai sem a chave, para poder ser
+  mandado de novo. Os outros e-mails não mudam.
 
 ## O comando
 
@@ -183,14 +189,12 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
     inválido ou `--to` sem valor dão erro e não enviam nada. `--to` com
     `--dry-run` também.
   - `--excluir-hashes=<arquivo>` (DT8), no `--dry-run` e no envio.
-  - `--limite=<n>` manda no máximo n nesta rodada (o resto fica para a próxima).
-    Serve para não gastar a cota por hora do provedor que os e-mails da
-    inscrição também usam.
   - Sem `--dry-run` nem `--to`: mostra os mesmos números, pede confirmação (o
     padrão é "não") e manda um por um, com barra de progresso. No fim, enviados,
     falhas e pulados; se houve falha, diz que basta rodar de novo.
 - **DT14. Ritmo e proteções** (as da DA9 e da DA10, mais as daqui):
-  - 1 segundo entre um envio e outro (`Sleep`).
+  - 1 segundo entre um envio e outro (`Sleep`), abaixo do limite de
+    requisições por segundo da API do Resend.
   - Sem mailer, ou `log` e `array` em produção: erro, nada enviado. Em
     produção, `APP_URL` precisa começar com `https://`, porque o link de
     descadastro sai dele.
@@ -198,8 +202,10 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
     o tempo estimado da rodada (3 segundos por pessoa, no mínimo 1 hora).
   - Antes de cada envio, confere de novo se a pessoa já recebeu ou pediu para não
     receber.
-  - Para depois de 3 falhas seguidas (cota ou limite do provedor) e diz para
-    rodar de novo mais tarde.
+  - Erro de limite ou de cota do provedor (429, "Too many requests", "rate
+    limit", "quota" na mensagem gravada em `notifications.error_message`) para
+    a rodada na hora, sem esperar 3 falhas, e diz para rodar de novo mais tarde.
+  - Fora isso, para depois de 3 falhas seguidas e diz o mesmo.
 
 ## Painel
 
@@ -221,9 +227,12 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
   `@` recusado.
 - Opt-out: GET não grava, POST grava, assinatura inválida dá 403, o comando não
   manda para quem saiu, e o `announce-app` também não.
-- Comando: `--dry-run` não envia e mostra os números, o envio confirmado manda
-  um por pessoa com os cabeçalhos e o texto puro, rodar de novo não manda,
-  `--to` manda o exemplo sem tirar ninguém da lista, `--limite`, proteções.
+- Comando: `--dry-run` não envia e mostra os números (e o show fora da API), o
+  envio confirmado manda um por pessoa com os cabeçalhos e o texto puro, rodar
+  de novo não manda, quem sai no meio da rodada é pulado, `--to` manda o
+  exemplo com os sete shows sem tirar ninguém da lista, o limite do provedor
+  para na hora, 3 falhas seguidas param e voltam na rodada seguinte, a trava e
+  as proteções.
 - E-mail: o texto, os links com UTM, nenhum travessão.
 
 ## Fora do escopo
@@ -234,22 +243,26 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
 
 ## Riscos
 
-- **Limite do provedor de e-mail.** Ainda não sabemos se a produção manda pelo
-  Titan (o painel fala de "Hourly Quota Exceeded", e a cota do Titan é por hora)
-  ou pelo Resend (o pacote está instalado). O `--dry-run` mostra o mailer e o
-  servidor. Com 1 por segundo, 2152 e-mails levam uns 40 minutos.
-  - **Titan ou SMTP da HostGator** (limites por hora, na casa de algumas
-    centenas): o disparo gastaria a cota que os e-mails da inscrição usam. Rodar
-    com `--limite` abaixo da cota, uma vez por hora.
-  - **Resend no plano gratuito**: 100 por dia e 3000 por mês. Seriam 22 dias, e
-    os e-mails da inscrição parariam junto. Antes de disparar, conferir o plano
-    da conta que a chave do De Casa em Casa usa.
-  - Em todos os casos, 3 falhas seguidas param a rodada, e rodar de novo continua
-    de onde parou.
-- O domínio do `MAIL_FROM` precisa de SPF, DKIM e DMARC para o provedor, ou boa
-  parte vai para o spam (o Gmail exige isso de quem manda muito).
-- SSH que cai no meio para a rodada; a trava segura uma nova rodada até expirar.
-  Rodar dentro do `screen` (ou do `tmux`) se a HostGator tiver.
+- **Cota do Resend.** O De Casa em Casa manda pela mesma conta do Resend do
+  TakeTicket (João, 24/12/2026): plano de 50 mil e-mails por mês, sem limite
+  diário. A cota é dividida com todos os e-mails do TakeTicket (ingressos,
+  lembretes de compra, alertas, envios em massa) e com os e-mails da inscrição
+  daqui. Os cerca de 2.152 e-mails cabem com folga, mas vale olhar o uso do mês
+  no painel do Resend antes de disparar. O `--dry-run` mostra o mailer, para
+  conferir que é o `resend`.
+- **Ritmo.** Com 1 por segundo, 2.152 e-mails levam uns 40 minutos. Um 429 ou
+  um erro de cota para a rodada na hora (DT14), e rodar de novo continua de
+  onde parou.
+- O domínio do `MAIL_FROM` precisa estar verificado no Resend (SPF e DKIM) e
+  ter DMARC, ou boa parte vai para o spam: o Gmail exige isso de quem manda
+  muito.
+- SSH que cai no meio para a rodada; a trava segura uma nova rodada até
+  expirar (3 segundos por pessoa, no mínimo 1 hora). Rodar dentro do `screen`
+  (ou do `tmux`) se a HostGator tiver.
+- A lista de cidades compara por palavra inteira, mas alguns nomes também são
+  bairros de outras cidades ("Sumaré" em São Paulo, "Vila Formosa" em São
+  Paulo, "Leme" no Rio). Quem mora ali recebe um show a mais. O config é o lugar
+  de ajustar.
 
 ## Como o João roda em produção
 
@@ -271,6 +284,13 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
      < scripts/taketicket-hashes-de-quem-comprou.php > ~/hashes-turne.txt
    ```
 
+   O `php8.4 --` lê o script da entrada padrão, então nada fica gravado no
+   servidor. Isso supõe que o SSH do `helpflux` entra como root (o `sudo` não
+   pede senha). O script foi conferido contra as migrações do TakeTicket num
+   banco local com dados fictícios: pedido pago e ingresso válido ou usado
+   entram; pedido estornado, pendente, ingresso cancelado e evento de outra
+   organizadora ficam de fora.
+
    Depois, para a HostGator, fora da pasta do site:
    `scp ~/hashes-turne.txt <o SSH da HostGator>:~/hashes-turne.txt`.
 3. **Exemplo:** `php artisan inscriptions:announce-tour --to=<seu e-mail>`.
@@ -278,9 +298,9 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
    receber" (se clicar e confirmar, o seu e-mail entra na lista de quem saiu).
 4. **Números:** `php artisan inscriptions:announce-tour --dry-run --excluir-hashes=$HOME/hashes-turne.txt`.
    Conferir os shows à venda, as pessoas por show, quem fica de fora e o
-   mailer. Se for Titan ou SMTP da HostGator, decidir o `--limite`.
+   mailer (`resend`).
 5. **Disparo:** `php artisan inscriptions:announce-tour --excluir-hashes=$HOME/hashes-turne.txt`
-   (com `--limite=<n>` se a cota for por hora) e confirmar. Gere o arquivo de
-   hashes de novo antes de cada rodada, porque as vendas continuam.
+   e confirmar. Se a rodada parar (limite, cota ou SSH), gere o arquivo de
+   hashes de novo e rode de novo: só quem não recebeu volta para a lista.
 6. Depois do último envio, apagar o arquivo de hashes nos dois lugares
    (`rm ~/hashes-turne.txt`).
