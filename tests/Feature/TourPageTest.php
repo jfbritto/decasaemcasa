@@ -37,7 +37,7 @@ class TourPageTest extends TestCase
             ->assertSee('Os shows à venda')
             ->assertSeeInOrder(['Belo Horizonte (MG)', 'São Paulo (SP)', 'Campinas (SP)', 'Rio de Janeiro (RJ)', 'Vitória (ES)', 'Brasília (DF)', 'Goiânia (GO)'])
             ->assertSee('href="https://taketicket.com.br/event/pre-venda-turne-marcos-almeida-2027?utm_source=decasaemcasa&amp;utm_medium=email&amp;utm_campaign=turne-2027&amp;utm_content=pagina-video"', false)
-            ->assertSee('Meia-entrada para quem tem direito, na página do show.');
+            ->assertDontSee('Meia-entrada');
 
         $html = $response->getContent();
         $this->assertSame(7, substr_count($html, 'Garantir meu ingresso'));
