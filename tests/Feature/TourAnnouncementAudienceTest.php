@@ -80,7 +80,7 @@ class TourAnnouncementAudienceTest extends TestCase
         $this->makeInscription($this->outro, array_merge(['email' => $email, 'city_neighborhood' => $city], $overrides));
     }
 
-    public function test_pelo_encontro_e_pela_cidade_somados_e_na_ordem_da_data(): void
+    public function test_pelo_encontro_e_pela_cidade_somados_com_o_mais_perto_primeiro(): void
     {
         // (a) Pelo encontro: o do Rio dá Rio e BH
         $this->makeInscription($this->rio, ['email' => 'ana@example.com', 'city_neighborhood' => 'Bairro Velunora']);
@@ -90,16 +90,23 @@ class TourAnnouncementAudienceTest extends TestCase
         $this->other('caio@example.com', '  ÁGUAS   CLARAS - DF ');
         $this->other('dani@example.com', 'Setor Bueno, Goiânia');
         $this->other('edu@example.com', 'Centro, Anápolis');
+        // A cidade antes do estado: Campinas é a mais perto
+        $this->other('fabi@example.com', 'Cambuí, Campinas, São Paulo');
+        $this->other('gabi@example.com', 'Aparecida de Goiânia');
 
         $result = $this->build();
 
+        // A mais perto primeiro (DT4 e DT16): a cidade digitada, na ordem do
+        // texto, e depois o encontro, na ordem do config
         $this->assertSame([
-            'ana@example.com' => ['BH', 'RIO'],
-            'bia@example.com' => ['BH', 'SP'],
+            'ana@example.com' => ['RIO', 'BH'],
+            'bia@example.com' => ['SP', 'BH'],
             'caio@example.com' => ['BSB'],
             'dani@example.com' => ['GOIANIA'],
-            // Anápolis está nas duas listas
-            'edu@example.com' => ['BSB', 'GOIANIA'],
+            // Anápolis está nas duas listas: Goiânia, mais perto, vem antes no config
+            'edu@example.com' => ['GOIANIA', 'BSB'],
+            'fabi@example.com' => ['CAMPINAS', 'SP'],
+            'gabi@example.com' => ['GOIANIA'],
         ], $this->showsByEmail($result));
     }
 
@@ -134,7 +141,8 @@ class TourAnnouncementAudienceTest extends TestCase
         $maria = $result['recipients'][0];
         $this->assertSame('maria@example.com', $maria->email);
         $this->assertSame('Mariana', $maria->name);
-        $this->assertSame(['BH', 'RIO'], array_map(fn (TourShow $show) => $show->key, $maria->shows));
+        // A inscrição mais recente (o encontro do Rio: Rio e BH) primeiro
+        $this->assertSame(['RIO', 'BH'], array_map(fn (TourShow $show) => $show->key, $maria->shows));
         $this->assertSame(\App\Models\Inscription::where('full_name', 'MARIANA DA VELUNORA')->value('id'), $maria->inscriptionId);
     }
 

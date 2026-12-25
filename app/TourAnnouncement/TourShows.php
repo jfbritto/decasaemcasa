@@ -22,6 +22,21 @@ class TourShows
 {
     private const MAX_PAGES = 10;
 
+    /** Segundos de espera por cada resposta do TakeTicket. */
+    private int $timeout = 20;
+
+    /**
+     * Uma cópia que espera menos por resposta: a página /turne não pode
+     * segurar quem a abriu (DT16).
+     */
+    public function withTimeout(int $seconds): static
+    {
+        $copy = clone $this;
+        $copy->timeout = $seconds;
+
+        return $copy;
+    }
+
     /**
      * Os shows à venda, pela chave do config, na ordem da data.
      *
@@ -87,13 +102,44 @@ class TourShows
     }
 
     /**
-     * O link do show com o UTM da campanha (DT7).
+     * O link do show com o UTM da campanha (DT7); o "utm_content" diz de onde
+     * veio o clique quando não é o e-mail (a página do vídeo, DT16).
      */
-    public static function link(string $slug): string
+    public static function link(string $slug, ?string $content = null): string
     {
         $base = str_replace('{slug}', rawurlencode($slug), config('tour_announcement.event_url'));
 
-        return $base.'?'.http_build_query(config('tour_announcement.utm'));
+        return $base.'?'.http_build_query(self::utm($content));
+    }
+
+    /**
+     * A página do recado do Marcos com os shows da pessoa (DT16): só as chaves
+     * do config na URL, nada pessoal. "shows=BH,SP" com as vírgulas à vista.
+     *
+     * @param  list<string>  $keys
+     */
+    public static function pageUrl(array $keys, string $content): string
+    {
+        $keys = array_values(array_filter($keys, fn (string $key) => isset(config('tour_announcement.shows')[$key])));
+        $query = ($keys !== [] ? 'shows='.implode(',', array_map('rawurlencode', $keys)).'&' : '').http_build_query(self::utm($content));
+
+        return url(route('turne', [], false)).'?'.$query;
+    }
+
+    /**
+     * A página da Ciriguela no TakeTicket, com o UTM.
+     */
+    public static function organizerLink(string $content): string
+    {
+        return config('tour_announcement.organizer_url').'?'.http_build_query(self::utm($content));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function utm(?string $content): array
+    {
+        return config('tour_announcement.utm') + ($content !== null ? ['utm_content' => $content] : []);
     }
 
     /**
@@ -167,7 +213,7 @@ class TourShows
     {
         try {
             /** @var Response $response */
-            $response = Http::acceptJson()->timeout(20)->get($url);
+            $response = Http::acceptJson()->connectTimeout(min(10, $this->timeout))->timeout($this->timeout)->get($url);
         } catch (Throwable $e) {
             throw new RuntimeException("Não consegui ler {$what} no TakeTicket: ".$e->getMessage(), previous: $e);
         }

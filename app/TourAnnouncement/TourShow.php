@@ -48,4 +48,52 @@ final class TourShow
     {
         return $this->startsAt->format('d/m/Y H\hi');
     }
+
+    /**
+     * "em Belo Horizonte", "no Rio de Janeiro" (city_prepositions no config).
+     */
+    public function inCity(): string
+    {
+        $key = Str::lower(Str::ascii($this->city));
+        $preposition = config('tour_announcement.city_prepositions')[$key] ?? 'em';
+
+        return "{$preposition} {$this->city}";
+    }
+
+    /**
+     * Só valores simples, para o cache da página /turne (DT16): um objeto no
+     * cache deixaria de abrir depois de um deploy que mude a classe.
+     *
+     * @return array<string, string|null>
+     */
+    public function toArray(): array
+    {
+        return [
+            'key' => $this->key,
+            'slug' => $this->slug,
+            'city' => $this->city,
+            'state' => $this->state,
+            'venue' => $this->venue,
+            'starts_at' => $this->startsAt->toIso8601String(),
+            'banner_url' => $this->bannerUrl,
+            'url' => $this->url,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            key: (string) $data['key'],
+            slug: (string) $data['slug'],
+            city: (string) $data['city'],
+            state: $data['state'] ?? null,
+            venue: $data['venue'] ?? null,
+            startsAt: CarbonImmutable::parse((string) $data['starts_at'])->setTimezone(config('tour_announcement.timezone')),
+            bannerUrl: $data['banner_url'] ?? null,
+            url: (string) $data['url'],
+        );
+    }
 }

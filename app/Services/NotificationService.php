@@ -11,13 +11,12 @@ use App\Notifications\Push\ParticipantPush;
 use App\Participants\AppAnnouncementAudience;
 use App\Participants\TourAnnouncementAudience;
 use App\TourAnnouncement\TourShow;
+use App\TourAnnouncement\TourShows;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 class NotificationService
 {
-    public const TOUR_SUBJECT = 'A turnê Todo Santo Dia passa perto de você';
-
     /** O 409 invalid_idempotent_request do Resend, pelo nome ou pela mensagem. */
     private const RESEND_IDEMPOTENT_REPLAY = '/invalid_idempotent_request|idempotency key (?:was |has been )?used with a different (?:request )?payload/i';
 
@@ -698,15 +697,25 @@ class NotificationService
             $headers['Resend-Idempotency-Key'] = 'turne-2027-'.hash('sha256', $email);
         }
 
+        // A capa do recado do Marcos leva à página com os shows desta pessoa (DT16)
+        $keys = array_map(fn (TourShow $show) => $show->key, $shows);
+        $videoPageUrl = TourShows::pageUrl($keys, 'video-email');
+
         return $this->sendEmail(
             $email,
-            self::TOUR_SUBJECT,
-            'Divulgação da turnê para '.(filled($name) ? $name : $email).': '.implode(', ', array_map(fn (TourShow $show) => $show->key, $shows)),
+            config('tour_announcement.subject'),
+            'Divulgação da turnê para '.(filled($name) ? $name : $email).': '.implode(', ', $keys),
             null,
             TourAnnouncementAudience::CHANNEL,
             $metadata,
             'emails.tour-announcement',
-            ['name' => $name, 'shows' => $shows, 'unsubscribeUrl' => $unsubscribeUrl],
+            [
+                'name' => $name,
+                'shows' => array_values($shows),
+                'unsubscribeUrl' => $unsubscribeUrl,
+                'videoPageUrl' => $videoPageUrl,
+                'coverUrl' => asset(config('tour_announcement.video_cover')),
+            ],
             'emails.tour-announcement-text',
             $headers
         );

@@ -1,13 +1,21 @@
-{{-- Texto puro da divulgação da turnê (spec 2026-12-24-divulgacao-turne-teatros-design, DT11). {!! !!} porque não é HTML: os links não podem virar &amp;. --}}
+{{-- Texto puro da divulgação da turnê (spec 2026-12-24-divulgacao-turne-teatros-design, DT11 e DT16). {!! !!} porque não é HTML: os links não podem virar &amp;. --}}
 @if (filled($name))
-Olá {!! $name !!},
+Olá, {!! $name !!}!
 @else
 Olá!
 @endif
 
-Você esteve com a gente nas casas, bem de perto. Agora a turnê Todo Santo Dia chega aos teatros, e queremos você lá.
+Feliz Natal! Tem um recado do Marcos pra você:
 
-{{ count($shows) === 1 ? 'Separamos o show mais perto de você:' : 'Separamos os shows mais perto de você:' }}
+Assista ao recado do Marcos: {!! $videoPageUrl !!}
+@if (isset($shows[0]))
+
+Garantir meu ingresso {!! $shows[0]->inCity() !!}: {!! $shows[0]->url !!}
+@endif
+
+Você esteve com a gente nas casas, bem de perto, e por isso fica sabendo em primeira mão: a pré-venda da turnê Todo Santo Dia já está liberada, com algumas surpresas para as primeiras vagas.
+
+{{ count($shows) === 1 ? 'Este é o seu link especial:' : 'Estes são os seus links especiais:' }}
 
 @foreach ($shows as $show)
 {!! $show->place() !!}
@@ -20,7 +28,9 @@ Garantir meu ingresso: {!! $show->url !!}
 @endforeach
 Meia-entrada para quem tem direito, na página do show.
 
-Um abraço,
+Saudade de vocês. A gente se vê na turnê, se Deus quiser!
+
+Um beijo,
 Marcos Almeida e Equipe De Casa em Casa
 
 Você recebe este e-mail porque se inscreveu no De Casa em Casa.

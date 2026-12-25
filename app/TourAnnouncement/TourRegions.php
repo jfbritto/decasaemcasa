@@ -39,27 +39,35 @@ class TourRegions
     }
 
     /**
-     * @return list<string> as chaves dos shows, sem repetir
+     * As chaves dos shows, sem repetir, a mais perto primeiro: as da cidade
+     * digitada, na ordem em que aparecem no texto ("Campinas, São Paulo" dá
+     * Campinas e depois SP; empate segue a ordem do by_city), e depois as do
+     * encontro, na ordem do by_event. A primeira é o botão do recado (DT16).
+     *
+     * @return list<string>
      */
     public function showsFor(?int $eventId, ?string $cityNeighborhood): array
     {
-        $keys = $this->byEvent[$eventId] ?? [];
+        /** @var array<string, int> $byCity chave do show => onde o termo aparece no texto */
+        $byCity = [];
 
         if (is_string($cityNeighborhood) && trim($cityNeighborhood) !== '') {
             $text = self::normalize($cityNeighborhood);
 
             foreach ($this->patterns as $key => $entries) {
                 foreach ($entries as $entry) {
-                    if (preg_match($entry['term'], $text) === 1 && ($entry['unless'] === null || preg_match($entry['unless'], $text) !== 1)) {
-                        $keys[] = $key;
-
-                        break;
+                    if (preg_match($entry['term'], $text, $match, PREG_OFFSET_CAPTURE) === 1
+                        && ($entry['unless'] === null || preg_match($entry['unless'], $text) !== 1)) {
+                        $byCity[$key] = min($byCity[$key] ?? PHP_INT_MAX, $match[0][1]);
                     }
                 }
             }
         }
 
-        return array_values(array_unique($keys));
+        // O sort do PHP 8 é estável: no empate fica a ordem do by_city
+        asort($byCity);
+
+        return array_values(array_unique([...array_keys($byCity), ...($this->byEvent[$eventId] ?? [])]));
     }
 
     /**

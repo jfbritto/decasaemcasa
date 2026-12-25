@@ -21,6 +21,24 @@ return [
         'utm_campaign' => 'turne-2027',
     ],
 
+    // O assunto e o pré-cabeçalho do e-mail (DT11). O assunto da primeira versão era
+    // "A turnê Todo Santo Dia passa perto de você"; trocar aqui troca em tudo.
+    'subject' => 'Feliz Natal! Seu link especial da pré-venda chegou',
+    'preheader' => 'Um recado do Marcos e o link da turnê Todo Santo Dia perto de você.',
+
+    // O recado do Marcos (DT16): o vídeo e as imagens ficam em public/ e vão no git
+    'video' => 'videos/recado-turne-2027.mp4',
+    'video_poster' => 'images/recado-turne-2027-poster.jpg',
+    'video_cover' => 'images/recado-turne-2027.jpg',
+
+    // A página da Ciriguela no TakeTicket: o caminho da página /turne quando a API falha
+    'organizer_url' => 'https://taketicket.com.br/organizador/ciriguela-sound',
+
+    // "Garantir meu ingresso em Belo Horizonte", mas "no Rio de Janeiro" (cidade sem acento e minúscula => preposição)
+    'city_prepositions' => [
+        'rio de janeiro' => 'no',
+    ],
+
     // A data da API vem em UTC; o e-mail fala na hora de Brasília
     'timezone' => 'America/Sao_Paulo',
 
@@ -60,14 +78,16 @@ return [
 
     // (b) Pela cidade digitada em city_neighborhood, comparada em minúsculas, sem
     // acento e como palavra inteira. Sem nomes ambíguos como Serra, Gama e Centro.
+    // A ordem das chaves desempata a cidade que está nas duas listas (Anápolis e
+    // Pirenópolis ficam mais perto de Goiânia): a primeira vira o botão do recado.
     'by_city' => [
         'BH' => ['belo horizonte', 'contagem', 'betim', 'nova lima', 'sabara', 'santa luzia', 'ribeirao das neves', 'vespasiano', 'lagoa santa', 'ibirite'],
         'SP' => ['sao paulo', 'guarulhos', 'osasco', 'santo andre', 'sao bernardo', 'sao caetano', 'diadema', 'maua', 'barueri', 'carapicuiba', 'taboao da serra', 'cotia', 'mogi das cruzes', 'sao jose dos campos'],
         'CAMPINAS' => ['campinas', 'valinhos', 'vinhedo', 'sumare', 'hortolandia', 'indaiatuba', 'paulinia', 'americana', 'jundiai', 'piracicaba', 'limeira', 'santa barbara', 'nova odessa', 'leme', 'ribeirao preto', 'sao carlos', 'araraquara', 'rio claro', 'bauru', 'mogi mirim', 'mogi guacu', 'atibaia', 'braganca paulista'],
         'RIO' => ['rio de janeiro', 'niteroi', 'sao goncalo', 'duque de caxias', 'nova iguacu', 'belford roxo', 'sao joao de meriti', 'marica', 'petropolis', 'volta redonda', 'barra mansa', 'resende', 'juiz de fora'],
         'VIX' => ['vitoria/es', 'vitoria - es', 'vitoria-es', 'vitoria es', 'vila velha', 'cariacica', 'guarapari', 'viana/es', 'linhares', 'colatina', 'cachoeiro', 'aracruz', 'espirito santo'],
-        'BSB' => ['brasilia', 'taguatinga', 'ceilandia', 'aguas claras', 'samambaia', 'sobradinho', 'planaltina', 'asa sul', 'asa norte', 'lago sul', 'lago norte', 'sudoeste', 'cruzeiro/df', 'recanto das emas', 'vicente pires', 'valparaiso', 'aguas lindas', 'luziania', 'formosa', 'novo gama', 'cidade ocidental', 'anapolis', 'pirenopolis'],
         'GOIANIA' => ['goiania', 'aparecida de goiania', 'trindade', 'senador canedo', 'anapolis', 'pirenopolis', 'inhumas', 'goianira'],
+        'BSB' => ['brasilia', 'taguatinga', 'ceilandia', 'aguas claras', 'samambaia', 'sobradinho', 'planaltina', 'asa sul', 'asa norte', 'lago sul', 'lago norte', 'sudoeste', 'cruzeiro/df', 'recanto das emas', 'vicente pires', 'valparaiso', 'aguas lindas', 'luziania', 'formosa', 'novo gama', 'cidade ocidental', 'anapolis', 'pirenopolis'],
     ],
 
     // Termo da lista acima que não conta quando o texto tem uma destas palavras

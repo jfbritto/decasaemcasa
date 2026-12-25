@@ -28,6 +28,7 @@ class AnnounceTour extends Command
 {
     protected $signature = 'inscriptions:announce-tour
         {--to= : Manda um exemplo só para este e-mail, com todos os shows à venda}
+        {--shows= : Com --to, só estes shows, na ordem dada (chaves do config separadas por vírgula, como BH ou SP,CAMPINAS)}
         {--dry-run : Mostra quem recebe, sem enviar nada}
         {--excluir-hashes= : Arquivo com os hashes de quem já comprou (CHAVE;sha256 ou sha256 por linha), obrigatório no envio}
         {--sem-excluir-compradores : Manda sem o arquivo de hashes, inclusive para quem já comprou}
@@ -58,6 +59,12 @@ class AnnounceTour extends Command
 
         if ($sample && $dryRun) {
             $this->error('Use uma opção de cada vez: --to ou --dry-run. Nada foi enviado.');
+
+            return self::FAILURE;
+        }
+
+        if ($this->input->hasParameterOption('--shows') && ! $sample) {
+            $this->error('Use --shows só com --to. Nada foi enviado.');
 
             return self::FAILURE;
         }
@@ -238,6 +245,27 @@ class AnnounceTour extends Command
             $this->error($problem.' Nada foi enviado.');
 
             return self::FAILURE;
+        }
+
+        // --shows: a prévia como uma pessoa de uma região recebe, na ordem dada
+        if ($this->input->hasParameterOption('--shows')) {
+            $keys = array_map(fn (string $key) => strtoupper(trim($key)), explode(',', (string) $this->option('shows')));
+            $known = config('tour_announcement.shows');
+
+            foreach ($keys as $key) {
+                if (! isset($known[$key])) {
+                    $this->error('Show desconhecido em --shows: "'.$key.'". As chaves são: '.implode(', ', array_keys($known)).'. Nada foi enviado.');
+
+                    return self::FAILURE;
+                }
+                if (! isset($shows[$key])) {
+                    $this->error("O show {$key} não está à venda no TakeTicket agora. Nada foi enviado.");
+
+                    return self::FAILURE;
+                }
+            }
+
+            $shows = array_intersect_key(array_replace(array_flip($keys), $shows), array_flip($keys));
         }
 
         $email = Participant::normalizeEmail($to);

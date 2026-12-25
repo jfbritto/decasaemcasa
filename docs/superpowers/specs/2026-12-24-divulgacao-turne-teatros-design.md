@@ -3,7 +3,7 @@
 > Spec de 24/12/2026. O Marcos e o João combinaram usar a base de inscrições do
 > De Casa em Casa para divulgar, por região, os shows da turnê Todo Santo Dia
 > (Marcos Almeida, 2027) que estão à venda no TakeTicket. Decisões numeradas
-> DT1 a DT15. Modelo: o disparo do e-mail do app
+> DT1 a DT16. Modelo: o disparo do e-mail do app
 > (`2026-11-12-email-divulgacao-app-design.md`, DA1 a DA11, PR #11).
 
 ## Objetivo
@@ -63,6 +63,13 @@ a mesma pessoa.
 
     "São Paulo" como estado depois de outra cidade ("Osasco, São Paulo")
     continua contando: o show é no estado da pessoa.
+  - **A ordem é a da proximidade:** primeiro os shows da cidade digitada, na
+    ordem em que o termo aparece no texto ("Cambuí, Campinas, São Paulo" dá
+    Campinas e depois SP; no empate, a ordem das chaves do `by_city`, que põe
+    Goiânia antes de Brasília para Anápolis e Pirenópolis), e depois os do
+    encontro, na ordem do `by_event` (o encontro 7 dá Rio e depois BH). Com
+    mais de uma inscrição, a mais recente vem primeiro. O primeiro show da
+    pessoa é o do botão do recado (DT16), e os cards seguem essa ordem.
   - Quem não tem show perto não recebe.
 - **DT5. A regra fica em `config/tour_announcement.php`**: os encontros de
   fora, as duas regras, a chave de cada show e o slug dele no TakeTicket, o
@@ -187,19 +194,40 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
   `emails/tour-announcement-text.blade.php` em texto puro (os dois vão no mesmo
   envio, para não cair em spam).
   - Remetente: o `MAIL_FROM` de sempre.
-  - Assunto: "A turnê Todo Santo Dia passa perto de você". Selo: "Turnê 2027".
-  - Saudação "Olá <primeiro nome>,"; sem nome (só no `--to`), "Olá!".
-  - Texto, na voz do Marcos e da equipe, sem travessão e sem palavra com gênero:
-    - "Você esteve com a gente nas casas, bem de perto. Agora a turnê Todo Santo
-      Dia chega aos teatros, e queremos você lá."
-    - "Separamos o show mais perto de você:" (ou "os shows", se mais de um).
+  - Assunto (`subject` no config, o único lugar): "Feliz Natal! Seu link
+    especial da pré-venda chegou". O da primeira versão, "A turnê Todo Santo
+    Dia passa perto de você", fica anotado no config para voltar se o João
+    preferir. Selo: "Turnê 2027".
+  - Pré-cabeçalho (`preheader` no config; seção nova e opcional do layout, o
+    texto escondido que a lista de e-mails mostra ao lado do assunto): "Um
+    recado do Marcos e o link da turnê Todo Santo Dia perto de você."
+  - Texto no tom do vídeo do Marcos, próximo, quente e simples, sem travessão e
+    sem palavra com gênero, nesta ordem:
+    - "Olá, <primeiro nome>!"; sem nome (só no `--to`), "Olá!".
+    - "Feliz Natal! Tem um recado do Marcos pra você:"
+    - A capa do vídeo (DT16), linkada para a página com os shows da pessoa, e
+      logo abaixo o link de texto "Assistir ao recado do Marcos", para quem
+      bloqueia imagens.
+    - O botão "Garantir meu ingresso em <cidade>" com o primeiro show da pessoa,
+      o mais perto (DT4). "no Rio de Janeiro" pela `city_prepositions` do config.
+    - "Você esteve com a gente nas casas, bem de perto, e por isso fica sabendo
+      em primeira mão: a pré-venda da turnê Todo Santo Dia já está liberada, com
+      algumas surpresas para as primeiras vagas."
+    - "Este é o seu link especial:" (ou "Estes são os seus links especiais:",
+      com mais de um), e os cards dos shows.
     - Cada show: o banner (`banner_url`, com alt "Cartaz do show de Marcos
       Almeida em <cidade>"), a cidade com a UF, a data por extenso com o dia da
       semana e a hora ("Terça-feira, 2 de março de 2027, às 21h"), o teatro e o
       botão "Garantir meu ingresso". Travessão que venha no nome do teatro vira
       vírgula.
     - "Meia-entrada para quem tem direito, na página do show."
-    - "Um abraço, Marcos Almeida e Equipe De Casa em Casa".
+    - "Saudade de vocês. A gente se vê na turnê, se Deus quiser!"
+    - "Um beijo, Marcos Almeida e Equipe De Casa em Casa".
+  - O texto puro segue a mesma ordem, com "Assista ao recado do Marcos: <link
+    da página>" e "Garantir meu ingresso em <cidade>: <link do show>" logo
+    depois do recado.
+  - **Cada pessoa só recebe os links da sua região**: os cards, o botão e as
+    chaves do link da página são só os shows dela.
   - No rodapé (seção nova e opcional `footer_note` do layout, que os outros
     e-mails não usam): "Você recebe este e-mail porque se inscreveu no De Casa em
     Casa." e o link "Não quero mais receber".
@@ -233,6 +261,9 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
     os shows à venda e `metadata.sample = true`. Não conta como recebido. E-mail
     inválido ou `--to` sem valor dão erro e não enviam nada. `--to` com
     `--dry-run` também.
+  - `--shows=BH` ou `--shows=SP,CAMPINAS`, só com o `--to`: o exemplo como uma
+    pessoa daquela região recebe, com esses shows na ordem dada. Chave que não
+    existe no config ou show que não está à venda dão erro e não enviam nada.
   - `--excluir-hashes=<arquivo>` (DT8), no `--dry-run` e no envio, onde é
     obrigatório; `--sem-excluir-compradores` manda sem ele.
   - `--limite=N` manda só para as N primeiras pessoas da fila desta rodada
@@ -267,6 +298,60 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
     limit", "quota" na mensagem gravada em `notifications.error_message`) para
     a rodada na hora, sem esperar 3 falhas, e diz para rodar de novo mais tarde.
   - Fora isso, para depois de 3 falhas seguidas e diz o mesmo.
+
+## O recado do Marcos
+
+- **DT16. O vídeo de Natal do Marcos** (29 s, a legenda já gravada na imagem)
+  vai no topo do e-mail e numa página do site.
+  - O vídeo: `public/videos/recado-turne-2027.mp4`, 720x1280, H.264 High com
+    `-crf 26`, AAC de 96k, `+faststart` (o `moov` antes do `mdat`, para tocar
+    antes de baixar tudo) e faixa de cor de TV; os metadados do arquivo do
+    WhatsApp saem. Ficou com 3,2 MB (3.184.880 bytes): o `-crf 26`, o de mais qualidade da faixa
+    pedida (26 a 28), já fica abaixo do alvo de 4 a 6 MB, e a legenda continua
+    legível.
+  - A capa do e-mail: `public/images/recado-turne-2027.jpg`, 600x750 (4:5),
+    53 KB, do quadro de 1 s com a legenda "Feliz Natal, gente." e os olhos
+    abertos, com um botão de play redondo e discreto no queixo e a etiqueta "Um
+    recado do Marcos, 29 s" no azul e no laranja do e-mail. No e-mail ela vai
+    com 400 px de largura. O pôster do `<video>` é o mesmo quadro inteiro, sem
+    nada por cima (o player já tem o play): `recado-turne-2027-poster.jpg`,
+    720x1280, 69 KB. Os três caminhos ficam no config (`video`, `video_cover`,
+    `video_poster`).
+  - **A página `GET /turne`** (`TourPageController`, view `marketing.tour`, no
+    layout do site): o vídeo (`<video controls playsinline preload="metadata"
+    poster>`, centralizado, até 360 px de largura) e embaixo os shows à venda
+    com o botão "Garantir meu ingresso", com o UTM de sempre mais
+    `utm_content=pagina-video`.
+    - `?shows=BH,SP` mostra só esses shows, na ordem dada, e só os que estão à
+      venda ("Este é o seu link especial" ou "Estes são os seus links
+      especiais"). Sem `shows`, com chave que não existe ou com outra coisa no
+      parâmetro, mostra todos os à venda ("Os shows à venda"). Só chaves do
+      config entram; nada pessoal vai na URL.
+    - Os shows vêm do `TourShows`, a mesma regra do e-mail, pelo
+      `App\TourAnnouncement\TourPageShows`: 5 minutos de cache (só valores
+      simples, para um deploy que mude a classe não quebrar o que está
+      guardado), 5 segundos de espera por resposta do TakeTicket e, se ele
+      falhar, a falha fica guardada 1 minuto para não insistir a cada visita.
+    - TakeTicket fora do ar, ou nenhum dos shows pedidos à venda: a página
+      mostra o vídeo e o botão "Ver os shows da turnê", que leva à página da
+      Ciriguela no TakeTicket (`organizer_url` no config, com o mesmo UTM). Nunca
+      erro 500.
+    - Sem login, sem formulário e sem dado pessoal. `noindex, nofollow` na meta
+      e no cabeçalho `X-Robots-Tag`: é a página de uma campanha por e-mail. O
+      layout ganhou um `@stack('head')` para a meta.
+  - O link da capa no e-mail é
+    `/turne?shows=<chaves da pessoa>&utm_source=decasaemcasa&utm_medium=email&utm_campaign=turne-2027&utm_content=video-email`
+    (`TourShows::pageUrl`), absoluto pelo `APP_URL`, como o de descadastro.
+  - O CSS do site vai pronto no git (`public/build`), e a produção não roda
+    `npm`: a página pediu três classes do Tailwind que não estavam no build
+    (`bg-gray-900`, `border-orange-500`, `mb-5`), e o `npm run build` foi junto
+    no mesmo commit. O CSS novo tem todas as classes do antigo (conferido) e o
+    JS saiu igual.
+  - **Banda:** 2.150 pessoas, uns 30% abrindo o vídeo de 3 MB, dão uns 2 GB na
+    hospedagem da HostGator (com o alvo de 5 MB seriam uns 3 GB), mais a capa
+    (53 KB por abertura, e o Gmail guarda a imagem no proxy dele). Quem assiste
+    de novo ou encaminha soma mais. O Apache da HostGator serve o MP4 direto,
+    com `Range`, que o Safari do iPhone exige para tocar.
 
 ## Painel
 
@@ -308,7 +393,18 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
   gravado como enviado (e como falha no `--to`, sem a chave); o
   `--liberar-trava`; o HTML no nome do teatro e da cidade escapado.
 - Resend: o cliente sai com tempo limite de 30 segundos.
-- E-mail: o texto, os links com UTM, nenhum travessão.
+- E-mail: o texto, os links com UTM, nenhum travessão; o assunto novo e o
+  pré-cabeçalho; a capa linkada para `/turne` com as chaves da pessoa, o link
+  de texto e o botão "Garantir meu ingresso em <cidade>" com a cidade certa
+  ("no Rio de Janeiro"); a ordem do HTML e do texto puro; quem só tem BH nunca
+  recebe o link de SP nem do Rio; o `--to --shows` com a ordem dada e os erros.
+- Página `/turne`: 200 com o vídeo, o pôster, o `noindex` e os sete shows com
+  `utm_content=pagina-video`; filtrada por `shows` na ordem pedida e sem o
+  esgotado; sem `shows` ou com chave inválida, todos; com a API fora, 200 com o
+  vídeo e o link da Ciriguela, sem os shows, e a falha guardada 1 minuto; o
+  cache de 5 minutos e o cache estranho lido de novo.
+- Ordem dos shows: a cidade antes do estado, Anápolis com Goiânia primeiro, o
+  encontro do Rio com o Rio primeiro.
 
 ## Fora do escopo
 
@@ -338,7 +434,8 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
 - A lista de cidades compara por palavra inteira e tem as exceções da DT4c,
   mas ainda pode haver nomes que são bairros de outras cidades ("Sumaré" em São
   Paulo, "Vila Formosa" em São Paulo, "Leme" no Rio). Quem mora ali recebe um
-  show a mais. O config é o lugar de ajustar.
+  show a mais e, como a cidade digitada vem antes do encontro (DT4), o botão do
+  recado pode ser o desse show. O config é o lugar de ajustar.
 - O 409 contado como entregue (DT12) supõe que o Resend só guarda a chave de
   idempotência de um envio que ele aceitou. Isso não foi conferido na
   documentação (a página não abriu daqui). Se ele também guardar a chave de um
@@ -355,7 +452,12 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
    - backup do banco (o `mysqldump` da seção 1);
    - `git pull origin main`;
    - logo em seguida `php artisan migrate --force` (cria `marketing_opt_outs`);
-   - `php artisan config:cache && php artisan route:cache && php artisan view:clear`.
+   - `php artisan config:cache && php artisan route:cache && php artisan view:clear`;
+   - o vídeo, a capa, o pôster e o CSS novo (`public/videos`, `public/images`,
+     `public/build`) chegam no mesmo `git pull`, sem `npm` nem `composer`;
+   - abrir `https://decasaemcasa.omarcosalmeida.com.br/turne?shows=BH` no
+     celular: o vídeo toca, a legenda aparece e o botão leva ao show de BH. E
+     abrir `/images/recado-turne-2027.jpg`: a capa do e-mail sai daqui.
 2. **Gerar o arquivo de quem já comprou**, do seu Mac, na raiz deste repositório.
    O script é só leitura (transação `READ ONLY` no MySQL), roda como `www-data`
    com o PHP do TakeTicket e imprime só `CHAVE;sha256`, uma linha por pessoa e
@@ -382,8 +484,12 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
    Depois, para a HostGator, fora da pasta do site:
    `scp ~/hashes-turne.txt <o SSH da HostGator>:~/hashes-turne.txt` e, lá,
    `chmod 600 ~/hashes-turne.txt`.
-3. **Exemplo:** `php artisan inscriptions:announce-tour --to=<seu e-mail>`.
-   Conferir o e-mail que chegou, os banners, os links e o rodapé. Abrir o "Não
+3. **Exemplo:** `php artisan inscriptions:announce-tour --to=<seu e-mail> --shows=BH`
+   (e, se quiser ver dois shows, `--shows=SP,CAMPINAS`; sem `--shows`, vão
+   todos os à venda). Conferir o e-mail que chegou, o assunto e o
+   pré-cabeçalho na lista, a capa, o "Assistir ao recado do Marcos" (abre a
+   página só com BH), o botão "Garantir meu ingresso em Belo Horizonte", os
+   banners, os links e o rodapé. Abrir o "Não
    quero mais receber" do e-mail no navegador e conferir que a página abre (com
    o botão, e não um 403: o app não tem `TrustProxies`, e a assinatura relativa
    da DT9 existe por isso). **Não clicar no botão**: o seu e-mail entraria na

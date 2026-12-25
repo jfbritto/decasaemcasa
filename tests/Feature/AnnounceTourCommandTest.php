@@ -36,7 +36,7 @@ class AnnounceTourCommandTest extends TestCase
     use MakesInscriptions;
     use RefreshDatabase;
 
-    private const SUBJECT = 'A turnê Todo Santo Dia passa perto de você';
+    private const SUBJECT = 'Feliz Natal! Seu link especial da pré-venda chegou';
 
     private Encontro $bh;
 
@@ -157,7 +157,8 @@ class AnnounceTourCommandTest extends TestCase
         $this->assertSame(2, $this->sentCount());
         $ana = Notification::where('recipient', 'ana@example.com')->sole();
         $this->assertSame(Inscription::where('email', 'ana@example.com')->value('id'), $ana->metadata['inscription_id']);
-        $this->assertSame(['BH', 'RIO'], $ana->metadata['shows']);
+        // Na ordem das regras: o encontro do Rio dá Rio e BH, o mais perto primeiro
+        $this->assertSame(['RIO', 'BH'], $ana->metadata['shows']);
         $this->assertSame(self::SUBJECT, $ana->subject);
         // Uma pausa de 1 segundo entre os dois envios
         Sleep::assertSequence([Sleep::for(1)->second()]);
@@ -193,7 +194,8 @@ class AnnounceTourCommandTest extends TestCase
         $this->assertStringContainsString('Garantir meu ingresso: https://taketicket.com.br/event/pre-venda-turne-marcos-almeida-2027?utm_source=decasaemcasa&utm_medium=email&utm_campaign=turne-2027', $text);
         $this->assertStringContainsString('href="https://taketicket.com.br/event/pre-venda-rio-turne-marcos-almeida-2027?utm_source=decasaemcasa&amp;utm_medium=email&amp;utm_campaign=turne-2027"', $html);
         $this->assertStringContainsString('alt="Cartaz do show de Marcos Almeida em Belo Horizonte"', $html);
-        $this->assertStringContainsString('Olá <strong>Ana</strong>,', $html);
+        $this->assertStringContainsString('Olá, <strong>Ana</strong>!', $html);
+        $this->assertStringContainsString('Olá, Ana!', $text);
         // O bloco do app some: o assunto é o show
         $this->assertStringNotContainsString('Acompanhe tudo pelo app', $html);
 
@@ -294,7 +296,10 @@ class AnnounceTourCommandTest extends TestCase
         $this->assertTrue($sample->metadata['sample']);
         $message = $this->messages()[0];
         $this->assertStringContainsString('Olá!', $message->getHtmlBody());
-        $this->assertSame(7, substr_count($message->getHtmlBody(), 'Garantir meu ingresso'));
+        // O botão do recado (o primeiro show) e os sete cards
+        $this->assertSame(8, substr_count($message->getHtmlBody(), 'Garantir meu ingresso'));
+        $this->assertStringContainsString('Garantir meu ingresso em Belo Horizonte', $message->getHtmlBody());
+        $this->assertStringContainsString('/turne?shows=BH,SP,CAMPINAS,RIO,VIX,BSB,GOIANIA&amp;utm_source=decasaemcasa', $message->getHtmlBody());
         // O exemplo não leva a chave de idempotência: pode ser mandado de novo
         $this->assertFalse($message->getHeaders()->has('Resend-Idempotency-Key'));
 
@@ -567,6 +572,131 @@ class AnnounceTourCommandTest extends TestCase
         $this->assertStringContainsString('Cartaz do show de Marcos Almeida em Belo &lt;i&gt;Horizonte&lt;/i&gt;', $html);
         $this->assertStringNotContainsString('<script>', $html);
         $this->assertStringNotContainsString('<b>Teatro</b>', $html);
+    }
+
+    public function test_o_recado_do_marcos_vem_no_topo_com_o_botao_da_regiao_e_o_texto_novo(): void
+    {
+        $this->twoPeople();
+
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
+            ->expectsConfirmation('Enviar a divulgação da turnê para 2 pessoa(s)?', 'yes')
+            ->assertSuccessful();
+
+        $messages = collect($this->messages())->keyBy(fn (Email $message) => $message->getTo()[0]->getAddress());
+        // Ana: Rio e BH, nesta ordem (o encontro dela foi no Rio); Bia: só BH
+        $ana = $messages['ana@example.com'];
+        $html = $ana->getHtmlBody();
+        $text = $ana->getTextBody();
+
+        $this->assertSame(self::SUBJECT, $ana->getSubject());
+        $this->assertSame(self::SUBJECT, config('tour_announcement.subject'));
+
+        // Pré-cabeçalho escondido, antes de tudo
+        $this->assertMatchesRegularExpression('#<body[^>]*>\s*(<!--.*?-->\s*)?<div style="display:none;[^"]*">\s*Um recado do Marcos e o link da turnê Todo Santo Dia perto de você\.#s', $html);
+
+        // A capa linkada para a página com os shows da pessoa, o link de texto e o botão da região
+        $page = 'http://localhost/turne?shows=RIO,BH&amp;utm_source=decasaemcasa&amp;utm_medium=email&amp;utm_campaign=turne-2027&amp;utm_content=video-email';
+        $this->assertStringContainsString('<a href="'.$page.'" target="_blank" style="text-decoration:none;">', $html);
+        $this->assertStringContainsString('src="http://localhost/images/recado-turne-2027.jpg"', $html);
+        $this->assertStringContainsString('>Assistir ao recado do Marcos</a>', $html);
+        $this->assertMatchesRegularExpression('#href="https://taketicket\.com\.br/event/pre-venda-rio-turne-marcos-almeida-2027\?[^"]+"[^>]*>\s*Garantir meu ingresso no Rio de Janeiro\s*</a>#', $html);
+
+        // A ordem do texto: saudação, recado, capa, botão, convite, links, meia, despedida
+        $order = ['Olá, <strong>Ana</strong>!', 'Feliz Natal! Tem um recado do Marcos pra você:', 'recado-turne-2027.jpg', 'Garantir meu ingresso no Rio de Janeiro',
+            'Você esteve com a gente nas casas, bem de perto, e por isso fica sabendo em primeira mão: a pré-venda da turnê <strong>Todo Santo Dia</strong> já está liberada, com algumas surpresas para as primeiras vagas.',
+            'Estes são os seus links especiais:', 'Rio de Janeiro (RJ)', 'Belo Horizonte (MG)', 'Meia-entrada para quem tem direito, na página do show.',
+            'Saudade de vocês. A gente se vê na turnê, se Deus quiser!', 'Um beijo,', 'Marcos Almeida e Equipe De Casa em Casa', 'Não quero mais receber'];
+        $this->assertInOrder($order, $html);
+
+        // O texto puro na mesma ordem, com o link do vídeo e o da venda logo depois do recado
+        $this->assertInOrder([
+            'Olá, Ana!',
+            'Feliz Natal! Tem um recado do Marcos pra você:',
+            'Assista ao recado do Marcos: http://localhost/turne?shows=RIO,BH&utm_source=decasaemcasa&utm_medium=email&utm_campaign=turne-2027&utm_content=video-email',
+            'Garantir meu ingresso no Rio de Janeiro: https://taketicket.com.br/event/pre-venda-rio-turne-marcos-almeida-2027?utm_source=decasaemcasa&utm_medium=email&utm_campaign=turne-2027',
+            'Você esteve com a gente nas casas, bem de perto, e por isso fica sabendo em primeira mão',
+            'Estes são os seus links especiais:',
+            'Garantir meu ingresso: https://taketicket.com.br/event/pre-venda-turne-marcos-almeida-2027',
+            'Saudade de vocês. A gente se vê na turnê, se Deus quiser!',
+            'Um beijo,',
+        ], $text);
+
+        // Bia só tem BH: o link dela é só o de BH, nunca o de outra região
+        $bia = $messages['bia@example.com'];
+        foreach ([$bia->getHtmlBody(), $bia->getTextBody()] as $body) {
+            $this->assertStringContainsString('turne?shows=BH&', $body);
+            $this->assertStringContainsString('Garantir meu ingresso em Belo Horizonte', $body);
+            $this->assertStringContainsString('Este é o seu link especial:', $body);
+            $this->assertStringNotContainsString('pre-venda-rio-turne', $body);
+            $this->assertStringNotContainsString('pre-venda-sp-turne', $body);
+            $this->assertStringNotContainsString('RIO', $body);
+            $this->assertStringNotContainsString('—', $body);
+        }
+    }
+
+    public function test_bh_nao_recebe_o_link_de_sp_e_quem_e_do_rio_ve_no_rio(): void
+    {
+        $this->makeInscription($this->bh, ['email' => 'caio@example.com', 'full_name' => 'Caio Velunora', 'city_neighborhood' => 'Savassi']);
+        $this->makeInscription($this->rio, ['email' => 'duda@example.com', 'full_name' => 'Duda Velunora', 'city_neighborhood' => 'Tijuca']);
+
+        $this->artisan('inscriptions:announce-tour --sem-excluir-compradores')
+            ->expectsConfirmation('Enviar a divulgação da turnê para 2 pessoa(s)?', 'yes')
+            ->assertSuccessful();
+
+        $messages = collect($this->messages())->keyBy(fn (Email $message) => $message->getTo()[0]->getAddress());
+        $caio = $messages['caio@example.com']->getHtmlBody().$messages['caio@example.com']->getTextBody();
+        $this->assertStringContainsString('pre-venda-turne-marcos-almeida-2027?', $caio);
+        $this->assertStringNotContainsString('pre-venda-sp-turne', $caio);
+        $this->assertStringNotContainsString('São Paulo', $caio);
+        $this->assertStringNotContainsString('shows=SP', $caio);
+
+        // O encontro do Rio dá Rio e BH: o botão é o do Rio, o mais perto
+        $duda = $messages['duda@example.com']->getHtmlBody();
+        $this->assertStringContainsString('Garantir meu ingresso no Rio de Janeiro', $duda);
+        $this->assertStringContainsString('turne?shows=RIO,BH&amp;', $duda);
+        $this->assertStringNotContainsString('pre-venda-sp-turne', $duda);
+    }
+
+    public function test_to_com_shows_manda_a_previa_de_uma_regiao_na_ordem_dada(): void
+    {
+        $this->artisan('inscriptions:announce-tour --to=joao.velunora@example.com --shows=campinas,SP')
+            ->expectsOutputToContain('Exemplo enviado para joao.velunora@example.com, com 2 show(s): CAMPINAS, SP.')
+            ->assertSuccessful();
+
+        $html = $this->messages()[0]->getHtmlBody();
+        $this->assertStringContainsString('Garantir meu ingresso em Campinas', $html);
+        $this->assertStringContainsString('turne?shows=CAMPINAS,SP&amp;', $html);
+        $this->assertStringContainsString('Estes são os seus links especiais:', $html);
+        $this->assertSame(3, substr_count($html, 'Garantir meu ingresso'));
+        $this->assertStringNotContainsString('Belo Horizonte', $html);
+
+        $this->artisan('inscriptions:announce-tour --to=joao.velunora@example.com --shows=BH,XYZ')
+            ->expectsOutputToContain('Show desconhecido em --shows: "XYZ".')
+            ->assertFailed();
+
+        $this->fakeTourApi(['SP']);
+        $this->artisan('inscriptions:announce-tour --to=joao.velunora@example.com --shows=BH')
+            ->expectsOutputToContain('O show BH não está à venda no TakeTicket agora.')
+            ->assertFailed();
+
+        $this->artisan('inscriptions:announce-tour --dry-run --shows=BH')
+            ->expectsOutputToContain('Use --shows só com --to.')
+            ->assertFailed();
+
+        $this->assertSame(1, Notification::count());
+    }
+
+    /**
+     * @param  list<string>  $needles
+     */
+    private function assertInOrder(array $needles, string $haystack): void
+    {
+        $offset = 0;
+        foreach ($needles as $needle) {
+            $position = strpos($haystack, $needle, $offset);
+            $this->assertNotFalse($position, "Faltou, ou veio fora de ordem: {$needle}");
+            $offset = $position + strlen($needle);
+        }
     }
 
     public function test_o_painel_nao_reenvia_a_divulgacao_da_turne(): void

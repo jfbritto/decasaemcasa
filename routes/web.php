@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\PeriodController as AdminPeriodController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\InscriptionController;
 use App\Http\Controllers\MarketingOptOutController;
+use App\Http\Controllers\TourPageController;
 use App\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Support\Facades\Route;
 
@@ -43,6 +44,10 @@ Route::middleware('signed:relative')->group(function () {
         ->withoutMiddleware(VerifyCsrfToken::class)
         ->name('divulgacao.parar.confirmar');
 });
+
+// O recado do Marcos com os shows da turnê à venda (spec 2026-12-24-divulgacao-turne-teatros-design,
+// DT16). Pública e sem dado pessoal: "?shows=BH,SP" só leva chaves do config.
+Route::get('/turne', TourPageController::class)->name('turne');
 
 // Páginas que as lojas pedem para o app (spec 2026-11-08-app-mobile-design, AM36 e AM37)
 Route::view('/privacidade', 'pages.privacy')->name('privacidade');

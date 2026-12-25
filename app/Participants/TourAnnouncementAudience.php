@@ -98,8 +98,8 @@ class TourAnnouncementAudience
                 continue;
             }
 
+            // Na ordem das regras, a mais perto primeiro (DT4): o botão do recado leva ao primeiro (DT16)
             $personShows = array_map(fn (string $key) => $shows[$key], $notBought);
-            usort($personShows, fn (TourShow $a, TourShow $b) => $a->startsAt <=> $b->startsAt);
 
             $latest = $inscriptions->first();
             $recipients[] = new TourAnnouncementRecipient(
