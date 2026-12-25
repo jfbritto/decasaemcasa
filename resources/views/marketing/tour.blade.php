@@ -71,8 +71,6 @@
                         </div>
                     </div>
                 @endforeach
-
-                <p class="text-sm text-gray-600 text-center">Meia-entrada para quem tem direito, na página do show.</p>
             @endif
         </div>
     </div>
