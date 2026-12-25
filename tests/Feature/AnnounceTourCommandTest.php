@@ -184,7 +184,7 @@ class AnnounceTourCommandTest extends TestCase
             $this->assertStringContainsString('Terça-feira, 2 de março de 2027, às 21h', $body);
             $this->assertStringContainsString('Rio de Janeiro (RJ)', $body);
             $this->assertStringNotContainsString('São Paulo', $body);
-            $this->assertStringContainsString('Meia-entrada para quem tem direito, na página do show.', $body);
+            $this->assertStringNotContainsString('Meia-entrada', $body);
             $this->assertStringContainsString('Você recebe este e-mail porque se inscreveu no De Casa em Casa.', $body);
             $this->assertStringContainsString('Não quero mais receber', $body);
             $this->assertStringNotContainsString('—', $body);
@@ -601,10 +601,10 @@ class AnnounceTourCommandTest extends TestCase
         $this->assertStringContainsString('>Assistir ao recado do Marcos</a>', $html);
         $this->assertMatchesRegularExpression('#href="https://taketicket\.com\.br/event/pre-venda-rio-turne-marcos-almeida-2027\?[^"]+"[^>]*>\s*Garantir meu ingresso no Rio de Janeiro\s*</a>#', $html);
 
-        // A ordem do texto: saudação, recado, capa, botão, convite, links, meia, despedida
+        // A ordem do texto: saudação, recado, capa, botão, convite, links, despedida
         $order = ['Olá, <strong>Ana</strong>!', 'Feliz Natal! Tem um recado do Marcos pra você:', 'recado-turne-2027.jpg', 'Garantir meu ingresso no Rio de Janeiro',
             'Você esteve com a gente nas casas, bem de perto, e por isso fica sabendo em primeira mão: a pré-venda da turnê <strong>Todo Santo Dia</strong> já está liberada, com algumas surpresas para as primeiras vagas.',
-            'Estes são os seus links especiais:', 'Rio de Janeiro (RJ)', 'Belo Horizonte (MG)', 'Meia-entrada para quem tem direito, na página do show.',
+            'Estes são os seus links especiais:', 'Rio de Janeiro (RJ)', 'Belo Horizonte (MG)',
             'Saudade de vocês. A gente se vê na turnê, se Deus quiser!', 'Um beijo,', 'Marcos Almeida e Equipe De Casa em Casa', 'Não quero mais receber'];
         $this->assertInOrder($order, $html);
 

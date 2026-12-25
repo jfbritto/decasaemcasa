@@ -88,9 +88,6 @@
 </table>
 @endforeach
 
-<p style="margin:0 0 16px; color:#4a4639; font-size:14px; line-height:1.7;">
-    Meia-entrada para quem tem direito, na página do show.
-</p>
 <p style="margin:0 0 16px; color:#4a4639; font-size:15px; line-height:1.7;">
     Saudade de vocês. A gente se vê na turnê, se Deus quiser!
 </p>
