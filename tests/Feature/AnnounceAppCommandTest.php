@@ -68,7 +68,7 @@ class AnnounceAppCommandTest extends TestCase
                 ['Serra', now()->addWeeks(2)->format('d/m/Y'), 1],
             ])
             ->expectsOutputToContain('Recebem: 2 pessoa(s).')
-            ->expectsOutputToContain('Ficam de fora: 1 já usam o app, 0 com e-mail que o app não aceita, 0 já receberam.')
+            ->expectsOutputToContain('Ficam de fora: 1 já usam o app, 0 com e-mail que o app não aceita, 0 já receberam, 0 pediram para não receber divulgação.')
             ->assertSuccessful();
 
         $this->assertSame(0, Notification::count());

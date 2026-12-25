@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Inscription;
 use App\Models\Notification;
 use App\Participants\AppAnnouncementAudience;
+use App\Participants\TourAnnouncementAudience;
 use Illuminate\Support\Facades\Log;
 
 class NotificationResendService
@@ -31,6 +32,17 @@ class NotificationResendService
 
     private function resendEmail(Notification $notification): bool
     {
+        // A divulgação da turnê depende dos shows à venda na hora e de quem pediu
+        // para não receber: rodar o comando de novo é o reenvio (spec
+        // 2026-12-24-divulgacao-turne-teatros-design, DT15)
+        if ($notification->channel === TourAnnouncementAudience::CHANNEL) {
+            Log::warning('Reenvio da divulgação da turnê recusado: rode o inscriptions:announce-tour de novo', [
+                'notification_id' => $notification->id,
+            ]);
+
+            return false;
+        }
+
         $inscriptionId = $notification->metadata['inscription_id'] ?? null;
         $inscription = $inscriptionId
             ? Inscription::with(['event' => fn ($q) => $q->withTrashed()])->find($inscriptionId)

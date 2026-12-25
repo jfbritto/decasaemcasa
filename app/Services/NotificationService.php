@@ -4,22 +4,33 @@ namespace App\Services;
 
 use App\Models\Event;
 use App\Models\Inscription;
+use App\Models\MarketingOptOut;
 use App\Models\Notification;
 use App\Models\User;
 use App\Notifications\Push\ParticipantPush;
 use App\Participants\AppAnnouncementAudience;
+use App\Participants\TourAnnouncementAudience;
+use App\TourAnnouncement\TourShow;
+use App\TourAnnouncement\TourShows;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 class NotificationService
 {
+    /** O 409 invalid_idempotent_request do Resend, pelo nome ou pela mensagem. */
+    private const RESEND_IDEMPOTENT_REPLAY = '/invalid_idempotent_request|idempotency key (?:was |has been )?used with a different (?:request )?payload/i';
+
     public function __construct(
         private readonly WhatsAppService $whatsAppService,
         // Push do app ao lado do e-mail (spec 2026-11-08-app-mobile-design, AM21 e AM22)
         private readonly ParticipantPush $push,
     ) {}
 
-    public function sendEmail(string $to, string $subject, string $message, ?User $user = null, ?string $channel = null, array $metadata = [], ?string $view = null, array $viewData = []): bool
+    /**
+     * @param  ?string  $textView  a versão em texto puro, ao lado da view HTML
+     * @param  array<string, string>  $headers  cabeçalhos que entram no lugar dos de sempre (o List-Unsubscribe da divulgação, por exemplo)
+     */
+    public function sendEmail(string $to, string $subject, string $message, ?User $user = null, ?string $channel = null, array $metadata = [], ?string $view = null, array $viewData = [], ?string $textView = null, array $headers = []): bool
     {
         try {
             $mailer = config('mail.default');
@@ -34,17 +45,22 @@ class NotificationService
             }
 
             $unsubscribeAddress = config('mail.from.address') ?? 'naoresponda@decasaemcasa.omarcosalmeida.com.br';
-            $applyHeaders = function ($mail) use ($to, $subject, $unsubscribeAddress) {
+            $extraHeaders = $headers;
+            $applyHeaders = function ($mail) use ($to, $subject, $unsubscribeAddress, $extraHeaders) {
                 $mail->to($to)->subject($subject);
                 $headers = $mail->getHeaders();
                 $headers->addTextHeader('List-Unsubscribe', "<mailto:{$unsubscribeAddress}?subject=unsubscribe>");
                 $headers->addTextHeader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
                 $headers->addTextHeader('Auto-Submitted', 'auto-generated');
                 $headers->addTextHeader('Precedence', 'bulk');
+                foreach ($extraHeaders as $name => $value) {
+                    $headers->remove($name);
+                    $headers->addTextHeader($name, $value);
+                }
             };
 
             if ($view) {
-                Mail::mailer($mailer)->send($view, $viewData, $applyHeaders);
+                Mail::mailer($mailer)->send($textView ? ['html' => $view, 'text' => $textView] : $view, $viewData, $applyHeaders);
             } else {
                 Mail::mailer($mailer)->raw($message, $applyHeaders);
             }
@@ -53,6 +69,15 @@ class NotificationService
 
             return true;
         } catch (\Throwable $e) {
+            // A mesma chave de idempotência com conteúdo diferente em 24 horas: o
+            // Resend já aceitou este envio antes (o registro ficou "failed" por um
+            // tempo esgotado, por exemplo). Conta como entregue, não como falha.
+            if (isset($headers['Resend-Idempotency-Key']) && preg_match(self::RESEND_IDEMPOTENT_REPLAY, $e->getMessage()) === 1) {
+                $this->logNotification('email', $channel ?? 'general', $to, $subject, $message, $user, $metadata + ['idempotent_replay' => true], 'sent');
+
+                return true;
+            }
+
             try {
                 $this->logNotification('email', $channel ?? 'general', $to, $subject, $message, $user, $metadata, 'failed', $e->getMessage());
             } catch (\Throwable $logError) {
@@ -650,6 +675,49 @@ class NotificationService
             $metadata,
             'emails.app-announcement',
             ['name' => $name, 'email' => $email]
+        );
+    }
+
+    /**
+     * A divulgação da turnê nos teatros (spec 2026-12-24-divulgacao-turne-teatros-design,
+     * DT11 e DT12). O List-Unsubscribe leva o link assinado de "Não quero mais
+     * receber", que o List-Unsubscribe-Post usa para o descadastro de um clique.
+     * A chave de idempotência faz o Resend descartar, por 24 horas, um segundo
+     * envio para a mesma pessoa (uma nova tentativa depois de um tempo esgotado
+     * que o Resend aceitou, por exemplo).
+     *
+     * @param  list<TourShow>  $shows
+     */
+    public function notifyTourAnnouncement(string $email, ?string $name, array $shows, array $metadata = []): bool
+    {
+        $unsubscribeUrl = MarketingOptOut::unsubscribeUrl($email);
+        $headers = ['List-Unsubscribe' => "<{$unsubscribeUrl}>"];
+
+        if (empty($metadata['sample'])) {
+            $headers['Resend-Idempotency-Key'] = 'turne-2027-'.hash('sha256', $email);
+        }
+
+        // A capa do recado do Marcos leva à página com os shows desta pessoa (DT16)
+        $keys = array_map(fn (TourShow $show) => $show->key, $shows);
+        $videoPageUrl = TourShows::pageUrl($keys, 'video-email');
+
+        return $this->sendEmail(
+            $email,
+            config('tour_announcement.subject'),
+            'Divulgação da turnê para '.(filled($name) ? $name : $email).': '.implode(', ', $keys),
+            null,
+            TourAnnouncementAudience::CHANNEL,
+            $metadata,
+            'emails.tour-announcement',
+            [
+                'name' => $name,
+                'shows' => array_values($shows),
+                'unsubscribeUrl' => $unsubscribeUrl,
+                'videoPageUrl' => $videoPageUrl,
+                'coverUrl' => asset(config('tour_announcement.video_cover')),
+            ],
+            'emails.tour-announcement-text',
+            $headers
         );
     }
 

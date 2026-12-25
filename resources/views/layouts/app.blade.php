@@ -32,6 +32,7 @@
     <meta name="twitter:image" content="@yield('og_image', asset('images/og-share-compressed.jpg'))">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @stack('head')
     <style>
         [x-cloak] { display: none !important; }
         

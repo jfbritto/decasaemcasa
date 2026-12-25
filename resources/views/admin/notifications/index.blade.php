@@ -137,6 +137,7 @@
                             <option value="payment_reminder" {{ request('channel') === 'payment_reminder' ? 'selected' : '' }}>Lembrete de Pagamento</option>
                             <option value="custom_message" {{ request('channel') === 'custom_message' ? 'selected' : '' }}>Mensagem Personalizada</option>
                             <option value="app_announcement" {{ request('channel') === 'app_announcement' ? 'selected' : '' }}>Divulgação do app</option>
+                            <option value="tour_announcement" {{ request('channel') === 'tour_announcement' ? 'selected' : '' }}>Divulgação da turnê</option>
                         </select>
                     </div>
                 </div>
@@ -261,6 +262,7 @@
                                                 'payment_reminder' => 'Lembrete de Pagamento',
                                                 'custom_message' => 'Mensagem Personalizada',
                                                 'app_announcement' => 'Divulgação do app',
+                                                'tour_announcement' => 'Divulgação da turnê',
                                                 'general' => 'Geral',
                                             ];
                                         @endphp
@@ -326,6 +328,10 @@
                                     </td>
                                     <td class="px-4 py-3 text-center">
                                         <div class="flex items-center justify-center gap-2">
+                                            {{-- A divulgação da turnê se reenvia pelo comando (spec 2026-12-24-divulgacao-turne-teatros-design, DT15) --}}
+                                            @if($notification->channel === 'tour_announcement')
+                                            <span class="text-xs text-gray-400" title="Rode o inscriptions:announce-tour de novo: só quem não recebeu volta para a lista">Reenvio pelo comando</span>
+                                            @else
                                             <form method="POST" action="{{ route('admin.notificacoes.resend', $notification) }}" class="inline">
                                                 @csrf
                                                 <button type="button" class="px-3 py-1 bg-indigo-600 text-white text-xs font-medium rounded-lg hover:bg-indigo-700" title="Reenviar"
@@ -333,6 +339,7 @@
                                                     Reenviar
                                                 </button>
                                             </form>
+                                            @endif
                                             <button @click="showDetails = !showDetails" class="px-3 py-1 border border-gray-300 text-gray-700 text-xs font-medium rounded-lg hover:bg-gray-50" title="Ver detalhes">
                                                 <span x-text="showDetails ? 'Ocultar' : 'Detalhes'"></span>
                                             </button>

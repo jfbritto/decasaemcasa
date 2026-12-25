@@ -15,6 +15,12 @@
     <![endif]-->
 </head>
 <body style="margin:0; padding:0; background-color:#ece6d9; font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif; -webkit-font-smoothing:antialiased;">
+    @hasSection('preheader')
+    {{-- O texto que a lista de e-mails mostra ao lado do assunto; os espaços invisíveis impedem que o começo do corpo apareça depois dele --}}
+    <div style="display:none; font-size:1px; color:#ece6d9; line-height:1px; max-height:0; max-width:0; opacity:0; overflow:hidden; mso-hide:all;">
+        @yield('preheader'){!! str_repeat('&zwnj;&nbsp;', 80) !!}
+    </div>
+    @endif
     <!-- Wrapper -->
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#ece6d9; padding:30px 0;">
         <tr>
@@ -158,6 +164,12 @@
                                 Dentro de casas reais, com pessoas reais,<br>
                                 criando um encontro inédito e poderoso.
                             </p>
+                            {{-- Motivo do envio e descadastro da divulgação (spec 2026-12-24-divulgacao-turne-teatros-design, DT11) --}}
+                            @hasSection('footer_note')
+                            <p style="margin:16px 0 0; color:#9a9384; font-size:12px; line-height:1.6;">
+                                @yield('footer_note')
+                            </p>
+                            @endif
                         </td>
                     </tr>
 

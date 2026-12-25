@@ -7,6 +7,9 @@ use App\Http\Controllers\Admin\NotificationController as AdminNotificationContro
 use App\Http\Controllers\Admin\PeriodController as AdminPeriodController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\InscriptionController;
+use App\Http\Controllers\MarketingOptOutController;
+use App\Http\Controllers\TourPageController;
+use App\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Support\Facades\Route;
 
 // Página inicial -> Formulário de inscrição
@@ -25,6 +28,26 @@ Route::post('/inscricao/{token}/comprovante', [InscriptionController::class, 'up
 Route::get('/inscricao/{token}/comprovante-enviado', [InscriptionController::class, 'uploadSuccess'])->name('inscricao.upload-sucesso');
 Route::post('/inscricao/{token}/solicitacao-social', [InscriptionController::class, 'submitSocialRequest'])->name('inscricao.solicitacao-social');
 Route::post('/inscricao/{token}/cancelar', [InscriptionController::class, 'cancel'])->name('inscricao.cancel');
+
+// "Não quero mais receber" da divulgação (spec 2026-12-24-divulgacao-turne-teatros-design, DT9).
+// Link assinado: o GET mostra o botão e só o POST grava. Sem CSRF no POST, porque a
+// assinatura é a credencial e o List-Unsubscribe-Post dos provedores chega sem cookie.
+// O POST também não tem limite por IP: o descadastro de um clique de muita gente chega
+// dos mesmos servidores do Gmail, e nenhum pode se perder.
+// A assinatura é relativa (caminho e query): o app não tem TrustProxies, e um http no
+// meio do caminho não pode dar 403 no link de descadastro.
+Route::middleware('signed:relative')->group(function () {
+    Route::get('/divulgacao/parar', [MarketingOptOutController::class, 'show'])
+        ->middleware('throttle:60,1')
+        ->name('divulgacao.parar');
+    Route::post('/divulgacao/parar', [MarketingOptOutController::class, 'store'])
+        ->withoutMiddleware(VerifyCsrfToken::class)
+        ->name('divulgacao.parar.confirmar');
+});
+
+// O recado do Marcos com os shows da turnê à venda (spec 2026-12-24-divulgacao-turne-teatros-design,
+// DT16). Pública e sem dado pessoal: "?shows=BH,SP" só leva chaves do config.
+Route::get('/turne', TourPageController::class)->name('turne');
 
 // Páginas que as lojas pedem para o app (spec 2026-11-08-app-mobile-design, AM36 e AM37)
 Route::view('/privacidade', 'pages.privacy')->name('privacidade');

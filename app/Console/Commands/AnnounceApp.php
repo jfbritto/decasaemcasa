@@ -146,7 +146,7 @@ class AnnounceApp extends Command
     }
 
     /**
-     * @param  array{recipients: list<AppAnnouncementRecipient>, excluded: array{uses_app: int, non_ascii: int, already_received: int}}  $result
+     * @param  array{recipients: list<AppAnnouncementRecipient>, excluded: array{uses_app: int, non_ascii: int, already_received: int, opted_out: int}}  $result
      */
     private function report(array $result): void
     {
@@ -168,7 +168,7 @@ class AnnounceApp extends Command
 
         $excluded = $result['excluded'];
         $this->line('Recebem: '.count($result['recipients']).' pessoa(s).');
-        $this->line("Ficam de fora: {$excluded['uses_app']} já usam o app, {$excluded['non_ascii']} com e-mail que o app não aceita, {$excluded['already_received']} já receberam.");
+        $this->line("Ficam de fora: {$excluded['uses_app']} já usam o app, {$excluded['non_ascii']} com e-mail que o app não aceita, {$excluded['already_received']} já receberam, {$excluded['opted_out']} pediram para não receber divulgação.");
     }
 
     /**

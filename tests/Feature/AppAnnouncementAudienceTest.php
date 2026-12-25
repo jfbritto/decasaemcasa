@@ -113,7 +113,7 @@ class AppAnnouncementAudienceTest extends TestCase
         $result = $this->build();
 
         $this->assertSame(['maria@example.com'], array_map(fn ($r) => $r->email, $result['recipients']));
-        $this->assertSame(['uses_app' => 1, 'non_ascii' => 1, 'already_received' => 0], $result['excluded']);
+        $this->assertSame(['uses_app' => 1, 'non_ascii' => 1, 'already_received' => 0, 'opted_out' => 0], $result['excluded']);
     }
 
     public function test_quem_ja_recebeu_fica_de_fora_mas_falha_e_exemplo_nao_contam(): void

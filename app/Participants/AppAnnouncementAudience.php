@@ -3,6 +3,7 @@
 namespace App\Participants;
 
 use App\Models\Inscription;
+use App\Models\MarketingOptOut;
 use App\Models\Notification;
 use App\Models\Participant;
 
@@ -21,7 +22,7 @@ class AppAnnouncementAudience
     /**
      * @return array{
      *     recipients: list<AppAnnouncementRecipient>,
-     *     excluded: array{uses_app: int, non_ascii: int, already_received: int}
+     *     excluded: array{uses_app: int, non_ascii: int, already_received: int, opted_out: int}
      * }
      */
     public function build(): array
@@ -39,9 +40,11 @@ class AppAnnouncementAudience
 
         $usingApp = $this->appPresence->forEmails($byEmail->keys());
         $log = $this->announcementLog();
+        // Quem pediu para não receber divulgação (spec 2026-12-24-divulgacao-turne-teatros-design, DT9)
+        $optedOut = MarketingOptOut::emailSet();
 
         $recipients = [];
-        $excluded = ['uses_app' => 0, 'non_ascii' => 0, 'already_received' => 0];
+        $excluded = ['uses_app' => 0, 'non_ascii' => 0, 'already_received' => 0, 'opted_out' => 0];
 
         foreach ($byEmail as $email => $inscriptions) {
             $email = (string) $email;
@@ -59,6 +62,11 @@ class AppAnnouncementAudience
             }
             if (isset($log['sent'][$email])) {
                 $excluded['already_received']++;
+
+                continue;
+            }
+            if (isset($optedOut[$email])) {
+                $excluded['opted_out']++;
 
                 continue;
             }
