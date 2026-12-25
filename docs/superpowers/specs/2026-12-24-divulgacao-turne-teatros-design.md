@@ -220,7 +220,6 @@ pediram para não receber, já receberam, sem show à venda agora, já compraram
       semana e a hora ("Terça-feira, 2 de março de 2027, às 21h"), o teatro e o
       botão "Garantir meu ingresso". Travessão que venha no nome do teatro vira
       vírgula.
-    - "Meia-entrada para quem tem direito, na página do show."
     - "Saudade de vocês. A gente se vê na turnê, se Deus quiser!"
     - "Um beijo, Marcos Almeida e Equipe De Casa em Casa".
   - O texto puro segue a mesma ordem, com "Assista ao recado do Marcos: <link

@@ -26,8 +26,6 @@ Você esteve com a gente nas casas, bem de perto, e por isso fica sabendo em pri
 Garantir meu ingresso: {!! $show->url !!}
 
 @endforeach
-Meia-entrada para quem tem direito, na página do show.
-
 Saudade de vocês. A gente se vê na turnê, se Deus quiser!
 
 Um beijo,
